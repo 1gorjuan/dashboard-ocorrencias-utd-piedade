@@ -129,7 +129,7 @@ class handler(BaseHTTPRequestHandler):
                 data['managed']=True
                 return self.reply(200,data)
             with database() as q:
-                self.reply(200,dict(rows=[json.loads(r[0]) for r in q('SELECT dados FROM eventos')],imports=[json.loads(r[0]) for r in q('SELECT resumo FROM lotes ORDER BY referencia DESC')],changes=[[ref,json.loads(a) if a else None,json.loads(b)] for ref,a,b in q('SELECT referencia,antes,depois FROM revisoes JOIN lotes ON lotes.id=revisoes.lote ORDER BY referencia DESC')]))
+                self.reply(200,dict(managed=bool(PG),rows=[json.loads(r[0]) for r in q('SELECT dados FROM eventos')],imports=[json.loads(r[0]) for r in q('SELECT resumo FROM lotes ORDER BY referencia DESC')],changes=[[ref,json.loads(a) if a else None,json.loads(b)] for ref,a,b in q('SELECT referencia,antes,depois FROM revisoes JOIN lotes ON lotes.id=revisoes.lote ORDER BY referencia DESC')]))
         except Exception: self.reply(503,{'erro':'Base indisponível. Verifique a conexão do servidor.'})
     def do_POST(self):
         try:
