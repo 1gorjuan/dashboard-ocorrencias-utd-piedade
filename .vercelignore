@@ -1,0 +1,16 @@
+.git
+.env*
+.painel.sqlite*
+**/__pycache__
+Novo Projeto - Dashboard Ocorrência Mês/
+*.sqlite
+*.sqlite3
+*.db
+*.tar
+*.tar.gz
+__pycache__/
+.vercel/
+node_modules/
+backups-dashboard/
+utd-auditoria-*/
+/api/base.json

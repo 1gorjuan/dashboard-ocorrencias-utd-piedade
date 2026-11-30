@@ -1,0 +1,13 @@
+.painel.sqlite*
+__pycache__/
+.env*
+.vercel/
+*.sqlite
+*.sqlite3
+*.db
+*.tar
+*.tar.gz
+node_modules/
+backups-dashboard/
+utd-auditoria-*/
+/api/base.json
