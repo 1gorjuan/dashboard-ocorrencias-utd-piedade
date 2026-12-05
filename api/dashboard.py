@@ -42,9 +42,11 @@ def database():
         query('CREATE TABLE IF NOT EXISTS eventos(id TEXT PRIMARY KEY, dados TEXT NOT NULL)')
         query('CREATE TABLE IF NOT EXISTS lotes(id TEXT PRIMARY KEY, mes TEXT, referencia TEXT, resumo TEXT, original BYTEA)')
         query('CREATE TABLE IF NOT EXISTS revisoes(lote TEXT, id TEXT, antes TEXT, depois TEXT, PRIMARY KEY(lote,id))')
+        if 'analisada' not in {r[1] for r in query('PRAGMA table_info(eventos)')}:
+            query('ALTER TABLE eventos ADD COLUMN analisada BOOLEAN NOT NULL DEFAULT FALSE')
         if not query('SELECT 1 FROM eventos LIMIT 1').fetchone():
             rows=json.loads((ROOT/'base.json').read_text())
-            db.cursor().executemany(('INSERT INTO eventos VALUES (%s,%s)' if PG else 'INSERT INTO eventos VALUES (?,?)'),[(r[0],json.dumps(r)) for r in rows])
+            db.cursor().executemany(('INSERT INTO eventos (id,dados) VALUES (%s,%s)' if PG else 'INSERT INTO eventos (id,dados) VALUES (?,?)'),[(r[0],json.dumps(r)) for r in rows])
         yield query
         db.commit()
     finally:
@@ -103,7 +105,7 @@ def ingest(raw, ref):
                 continue
             if before and before[7][:7]!=month: raise ValueError(f'OC_ID {code} pertence a outra competência.')
             data=json.dumps(a)
-            q('INSERT INTO eventos VALUES (?,?) ON CONFLICT(id) DO UPDATE SET dados=excluded.dados',(code,data))
+            q('INSERT INTO eventos (id,dados) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET dados=excluded.dados',(code,data))
             q('INSERT INTO revisoes VALUES (?,?,?,?)',(key,code,old[0] if old else None,data))
             stats['alteradas' if old else 'novas']+=1
             if before: stats['salvo']+=max(0,before[3]-a[3])
@@ -129,17 +131,28 @@ class handler(BaseHTTPRequestHandler):
                 data['managed']=True
                 return self.reply(200,data)
             with database() as q:
-                self.reply(200,dict(managed=bool(PG),rows=[json.loads(r[0]) for r in q('SELECT dados FROM eventos')],imports=[json.loads(r[0]) for r in q('SELECT resumo FROM lotes ORDER BY referencia DESC')],changes=[[ref,json.loads(a) if a else None,json.loads(b)] for ref,a,b in q('SELECT referencia,antes,depois FROM revisoes JOIN lotes ON lotes.id=revisoes.lote ORDER BY referencia DESC')]))
+                self.reply(200,dict(managed=bool(PG),analisadas=[r[0] for r in q('SELECT id FROM eventos WHERE analisada')],rows=[json.loads(r[0]) for r in q('SELECT dados FROM eventos')],imports=[json.loads(r[0]) for r in q('SELECT resumo FROM lotes ORDER BY referencia DESC')],changes=[[ref,json.loads(a) if a else None,json.loads(b)] for ref,a,b in q('SELECT referencia,antes,depois FROM revisoes JOIN lotes ON lotes.id=revisoes.lote ORDER BY referencia DESC')]))
         except Exception: self.reply(503,{'erro':'Base indisponível. Verifique a conexão do servidor.'})
     def do_POST(self):
         try:
             if os.getenv('VERCEL') or PG or os.getenv('SUPABASE_URL'):
                 secret=os.getenv('IMPORT_TOKEN')
                 if not secret or not hmac.compare_digest(self.headers.get('Authorization','').encode(), ('Bearer '+secret).encode()):
-                    return self.reply(403,{'erro':'Importação restrita ao responsável pela carga.'})
+                    return self.reply(403,{'erro':'Código do responsável inválido.'})
                 if not PG:
                     return self.reply(503,{'erro':'Configure DATABASE_URL para importar no Supabase.'})
             size=int(self.headers.get('Content-Length',0))
+            if parse_qs(urlsplit(self.path).query).get('acao') == ['analise']:
+                if not 0 < size <= 8192:
+                    raise ValueError('Registro de análise inválido.')
+                record = json.loads(self.rfile.read(size))
+                if not isinstance(record, dict) or not isinstance(record.get('id'), str) or type(record.get('analisada')) is not bool:
+                    raise ValueError('Informe a ocorrência e a situação da análise.')
+                with database() as q:
+                    changed = q('UPDATE eventos SET analisada=? WHERE id=?', (record['analisada'], record['id']))
+                    if not changed.rowcount:
+                        return self.reply(404, {'erro': 'Ocorrência não encontrada.'})
+                return self.reply(200, record)
             if not 0<size<=4_000_000: raise ValueError('Selecione um XLSX de até 4 MB.')
             self.reply(200,ingest(self.rfile.read(size),parse_qs(urlsplit(self.path).query).get('ref',[''])[0]))
         except (ValueError,zipfile.BadZipFile,KeyError) as e: self.reply(400,{'erro':str(e)})
