@@ -37,6 +37,7 @@ const paths = {
   arrow:'M4 12h16m-6-6 6 6-6 6', down:'M6 9l6 6 6-6',
   calendar:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M3 10h18M8 3v4m8-4v4',
   network:'M9 3h6v5H9zM2 16h6v5H2zM16 16h6v5h-6zM12 8v4m-7 4v-4h14v4',
+  station:'M5 21 10 3h4l5 18M4 8h16M2 14h20M7 14l10 7M17 14 7 21M4 8v2m16-2v2M2 14v2m20-2v2',
   upload:'M12 16V3 M7 8l5-5 5 5 M4 15v5h16v-5',
   bolt:'M14 2 4 14h7l-1 8 10-13h-7z',
   pulse:'M2 12h5l3-9 4 18 3-9h5',

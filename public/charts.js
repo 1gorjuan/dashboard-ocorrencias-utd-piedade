@@ -1,9 +1,9 @@
 import {el, esc, icon, fmt, options, monthName, cause, total, group, mandatory} from './ui.js';
+import { recurrentEquipment } from './recurrences.js';
 
 export const chartSettings = { chi:true, volume:true, dimension:'4', interval:'hours', measure:'3' };
 const pct = fraction => (100*fraction).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%';
 const pad = n => String(n).padStart(2,'0');
-const repeated = rows => group(rows,5).filter(([,count])=>count>1).length;
 function dailyRows(rows,month) {
   const [y,m] = month.split('-').map(Number);
   const days = Array.from({length:new Date(y,m,0).getDate()},()=>[]);
@@ -22,20 +22,20 @@ function spark(values,key) {
     <defs><linearGradient id="${key}" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".24"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
     <path d="${path}V38H0Z" fill="url(#${key})"/><path d="${path}" fill="none" stroke="currentColor" stroke-width="1.7" vector-effect="non-scaling-stroke"/></svg>`;
 }
-function indicators(rows,days,previous,past,pending,drill) {
-  const counts = new Map(group(rows,5));
+function indicators(rows,days,previous,past,pending) {
+  const equipment = recurrentEquipment(rows);
+  const events = new Set(equipment.flatMap(item=>item.events));
   const cards = [
     ['CHI total','bolt','green',total(rows),total(past),d=>total(d),'data-all'],
     ['Ocorrências','pulse','blue',rows.length,past.length,d=>d.length,'data-all'],
-    ['Reincidentes','repeat','purple',repeated(rows),repeated(past),d=>d.filter(r=>counts.get(r[5])>1).length,
-      `data-drill="${drill('Equipamentos com 2 ou mais ocorrências',r=>counts.get(r[5])>1)}"`],
+    ['Reincidentes','repeat','purple',equipment.length,recurrentEquipment(past).length,d=>d.filter(r=>events.has(r)).length,'data-recurrences'],
     ['Análises pendentes','clock','orange',rows.filter(pending).length,null,d=>d.filter(pending).length,'data-status="pending"']
   ];
   return '<div class="kpis">'+cards.map(([label,glyph,color,n,prior,series,action])=>{
     const delta = prior ? (n-prior)/prior : null;
     const compare = delta===null ? 'Sem comparação' : `<b class="${delta>0?'rise':delta<0?'drop':''}">${delta===0?'':icon('up')}${pct(Math.abs(delta))}</b> vs. ${monthName(previous).split(' ')[0].toLowerCase()}`;
     const note = prior===null ? `<span class="link">Ver análises ${icon('arrow')}</span>` : compare;
-    return `<button class="panel kpi ${color}" ${action} ${color==='purple'?'title="Equipamentos com duas ou mais ocorrências. O gráfico mostra os eventos desses equipamentos por dia."':''}>
+    return `<button class="panel kpi ${color}" ${action} ${color==='purple'?'title="Equipamentos com duas ou mais ocorrências no mesmo alimentador. Ver por subestação e alimentador."':''}>
       <span class="kpiLabel"><i>${icon(glyph)}</i>${label}</span>
       <span class="metric"><strong>${fmt(n)}</strong>${spark(days.map(series),color)}</span>
       <span class="note">${note}</span></button>`;
@@ -166,7 +166,7 @@ export function overview(rows,all,changes,pending,drill,recent) {
   const previous = prev.toISOString().slice(0,7);
   const past = all.filter(r=>r[7].startsWith(previous)&&(!feeder||r[4]===feeder));
   const days = dailyRows(rows,month);
-  return indicators(rows,days,previous,past,pending,drill)+
+  return indicators(rows,days,previous,past,pending)+
     `<div class="plots">${evolution(days,month,drill)}${donut(rows,drill)}${ranking(rows,drill)}${distribution(rows,drill)}</div>`+
     recent+performance(month,rows,previous,past,changes);
 }

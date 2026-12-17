@@ -1,11 +1,12 @@
 import { el, esc, fmt, icon, options, monthName, date, start, cause, normalize, mandatory } from './ui.js';
 import { overview, chartSettings } from './charts.js';
+import { substation, renderRecurrences } from './recurrences.js';
 
 const pages = {
-  geral:'Visão geral', ocorrencias:'Ocorrências', analises:'Análises',
+  geral:'Visão geral', ocorrencias:'Ocorrências', reincidentes:'Reincidentes', analises:'Análises',
   revisoes:'Revisões', importacoes:'Importações'
 };
-const sections = { Monitoramento:['geral','ocorrencias','analises'], Gestão:['revisoes','importacoes'] };
+const sections = { Monitoramento:['geral','ocorrencias','reincidentes','analises'], Gestão:['revisoes','importacoes'] };
 const mobile = matchMedia('(max-width: 850px)');
 const tables = { ocorrencias:tableState(), analises:tableState() };
 function tableState() {
@@ -29,7 +30,7 @@ document.querySelectorAll('[data-icon]').forEach(item => item.innerHTML = icon(i
 const nav = document.querySelector('nav');
 nav.innerHTML = Object.entries(sections).map(([section,keys]) =>
   `<h2>${section}</h2>`+keys.map(key => `<a href="#${key}" title="${pages[key]}" aria-label="${pages[key]}">
-    ${icon(key)}<span>${pages[key]}</span>${key==='analises'?'<b id="pendingCount" hidden></b>':''}</a>`).join('')
+    ${icon(key==='reincidentes'?'repeat':key)}<span>${pages[key]}</span>${key==='analises'?'<b id="pendingCount" hidden></b>':''}</a>`).join('')
 ).join('');
 function menu(open) {
   const drawer = mobile.matches;
@@ -72,10 +73,16 @@ el('theme').onclick = () => {
 function route() {
   const key = location.hash.slice(1);
   view = Object.hasOwn(pages,key) ? key : 'geral';
-  el('title').textContent = el('crumb').textContent = pages[view];
+  el('title').textContent = view==='reincidentes' ? 'Equipamentos reincidentes' : pages[view];
+  el('crumb').textContent = pages[view];
   el('section').textContent = sections.Gestão.includes(view) ? 'Gestão' : 'Monitoramento';
   el('feederLabel').hidden = view === 'importacoes';
-  document.title = pages[view]+' · UTD Piedade';
+  el('stationLabel').hidden = view !== 'reincidentes';
+  if (view!=='reincidentes' && el('station').value) {
+    el('station').value = '';
+    feeders();
+  }
+  document.title = el('title').textContent+' · UTD Piedade';
   for (const link of nav.querySelectorAll('a')) {
     if (link.hash === '#'+view) link.setAttribute('aria-current','page');
     else link.removeAttribute('aria-current');
@@ -94,7 +101,11 @@ el('sidebar').addEventListener('click', e => {
 });
 function feeders() {
   const items = [...new Set(db.rows.filter(r=>r[7].startsWith(el('month').value)).map(r=>r[4]))].sort();
-  el('feeder').innerHTML = options([['','Todos os alimentadores'],...items.map(f=>[f,f])],el('feeder').value);
+  const stations = [...new Set(items.map(substation))].sort();
+  el('station').innerHTML = options([['','Todas as subestações'],...stations.map(s=>[s,s])],el('station').value);
+  const station = el('station').value;
+  const available = items.filter(f=>!station || substation(f)===station);
+  el('feeder').innerHTML = options([['','Todos os alimentadores'],...available.map(f=>[f,f])],el('feeder').value);
 }
 function resetTables() {
   for (const state of Object.values(tables)) {
@@ -102,7 +113,7 @@ function resetTables() {
     state.filter = null;
   }
 }
-el('month').onchange = () => { feeders(); resetTables(); render(); };
+el('month').onchange = el('station').onchange = () => { feeders(); resetTables(); render(); };
 el('feeder').onchange = () => { resetTables(); render(); };
 async function load(month=el('month').value) {
   const res = await fetch('/api/dashboard');
@@ -113,7 +124,7 @@ async function load(month=el('month').value) {
   const months = [...new Set(db.rows.map(r=>r[7].slice(0,7)))].sort().reverse();
   el('month').innerHTML = options(months.map(m=>[m,monthName(m)]),month);
   feeders();
-  el('month').disabled = el('feeder').disabled = !db.rows.length;
+  el('month').disabled = el('station').disabled = el('feeder').disabled = !db.rows.length;
   resetTables();
   render();
 }
@@ -135,6 +146,9 @@ function render() {
     filters = [];
     const drill = (label,test) => filters.push({label,test})-1;
     content.innerHTML = overview(selection,db.rows,changes,pending,drill,recent(selection));
+  } else if (view==='reincidentes') {
+    const station = el('station').value;
+    renderRecurrences(content,selection.filter(r=>!station || substation(r[4])===station),modal);
   } else if (tables[view]) {
     content.innerHTML = tablePanel();
     updateTable();
@@ -252,7 +266,7 @@ let lastSearch = '';
 function search(term='') {
   closeDrawer();
   modal('Buscar ocorrências',`<label class="input">${icon('search')}<input type="search" aria-label="Pesquisar em todas as competências" id="globalQuery" value="${esc(term)}" placeholder="ID, alimentador, equipamento ou causa"></label>
-    <p id="matchCount" role="status"></p><div id="matches"></div>`);
+    <p id="matchCount" role="status"></p><div id="matches" class="eventList"></div>`);
   let limit = 30;
   function find() {
     lastSearch = el('globalQuery').value;
@@ -320,6 +334,7 @@ document.addEventListener('click',e=>{
   if ('match' in d) return details(d.match,true);
   if ('back' in d) return search(lastSearch);
   if ('retry' in d) return startApp();
+  if ('recurrences' in d) return go('reincidentes');
   const row = button.closest('[data-id]');
   if (row) return details(row.dataset.id);
   if ('drill' in d || 'all' in d) {
