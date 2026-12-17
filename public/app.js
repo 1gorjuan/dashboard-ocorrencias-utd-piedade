@@ -1,156 +1,447 @@
-const el=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),fmt=n=>n.toLocaleString('pt-BR',{maximumFractionDigits:3}),monthName=s=>new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric'}).format(new Date(s+'-15T12:00:00'));
-const paths=['M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z','M3 7h18 M3 12h18 M3 17h18','M3 6v5h5 M4 10a8 8 0 1 1 0 5','M12 16V3 M7 8l5-5 5 5 M4 15v5h16v-5','M13 2L5 14h6l-1 8 9-13h-7z','M3 16l5-6 4 3 8-9','M3 6l6 6 4-3 7 7 M15 16h5v-5'];
-const icon=i=>'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[i]+'"/></svg>';
-const pages=['Visão geral','Ocorrências','Revisões','Importações','Análises'],sub=['Acompanhe o impacto e a recorrência das ocorrências na rede.','Consulte os eventos e o histórico de cada dispositivo.','Confira as alterações registradas nas cargas diárias.','Acompanhe o processamento das planilhas da competência.','Registre a análise das ocorrências. O CHI acima de 100 exige análise.'];
-let reviewed=new Set(), pendingOnly=false;
-let db,view=0,page=0,term='',dimension=4;
-function nav(v){view=v;page=0;term='';el('title').textContent=el('crumb').textContent=pages[v];el('subtitle').textContent=sub[v];document.querySelector('nav').innerHTML=pages.map((p,i)=>'<button data-nav="'+i+'" class="'+(i===v?'active':'')+'">'+icon(i)+p+'</button>').join('');render()}
-async function load(){const res=await fetch('/api/dashboard');if(!res.ok)throw Error('Não foi possível carregar a base.');db=await res.json();reviewed=new Set(db.analisadas);const months=[...new Set(db.rows.map(r=>r[7].slice(0,7)))].sort().reverse(),old=el('month').value;el('month').innerHTML=months.map(m=>'<option value="'+m+'">'+monthName(m)+'</option>').join('');if(months.includes(old))el('month').value=old;feeders();nav(view)}
-function feeders(){const old=el('feeder').value,items=[...new Set(db.rows.filter(r=>r[7].startsWith(el('month').value)).map(r=>r[4]))].sort();el('feeder').innerHTML='<option value="">Todos</option>'+items.map(f=>'<option>'+esc(f)+'</option>').join('');if(items.includes(old))el('feeder').value=old}
-function filtered(r){return r[7].startsWith(el('month').value)&&(!el('feeder').value||el('feeder').value===r[4])}
-function group(rows,index,amount){let m=new Map();for(const r of rows)m.set(r[index],(m.get(r[index])||0)+amount(r));return [...m].sort((a,b)=>b[1]-a[1])}
-function daily(rows) {
-    if (!rows.length) return '<p class="empty">Sem ocorrências na seleção.</p>';
-    const [year, month] = el('month').value.split('-').map(Number);
-    const count = new Date(year, month, 0).getDate();
-    const days = Array.from({length: count}, () => ({total: 0, top: null}));
-    for (const row of rows) {
-        const day = days[Number(row[7].slice(8, 10)) - 1];
-        day.total += row[3];
-        if (!day.top || row[3] > day.top[3]) day.top = row;
+import { el, esc, fmt, icon, options, monthName, date, start, cause, normalize, mandatory } from './ui.js';
+import { overview, chartSettings } from './charts.js';
+
+const pages = {
+  geral:'Visão geral', ocorrencias:'Ocorrências', analises:'Análises',
+  revisoes:'Revisões', importacoes:'Importações'
+};
+const sections = { Monitoramento:['geral','ocorrencias','analises'], Gestão:['revisoes','importacoes'] };
+const mobile = matchMedia('(max-width: 850px)');
+const tables = { ocorrencias:tableState(), analises:tableState() };
+function tableState() {
+  return { page:0, size:15, term:'', status:'', sort:null, direction:-1, filter:null };
+}
+let db, reviewed, view, selection, filters;
+const pending = r => mandatory(r) && !reviewed.has(r[0]);
+const matches = (r, term) => !term || normalize([...r, date(r[7]), cause(r[8])].join(' ')).includes(term);
+const byDate = (a,b) => b[7].localeCompare(a[7]);
+const statuses = [
+  ['', 'Todas'], ['pending','Pendentes'], ['required','Obrigatórias'], ['done','Analisadas'], ['optional','Opcionais sem análise']
+];
+function status(r) {
+  if (reviewed.has(r[0])) return 'done';
+  return mandatory(r) ? 'pending' : 'optional';
+}
+function badge(r) {
+  return `<span class="badge ${status(r)}">${{pending:'Pendente',done:'Analisada',optional:'Opcional'}[status(r)]}</span>`;
+}
+document.querySelectorAll('[data-icon]').forEach(item => item.innerHTML = icon(item.dataset.icon));
+const nav = document.querySelector('nav');
+nav.innerHTML = Object.entries(sections).map(([section,keys]) =>
+  `<h2>${section}</h2>`+keys.map(key => `<a href="#${key}" title="${pages[key]}" aria-label="${pages[key]}">
+    ${icon(key)}<span>${pages[key]}</span>${key==='analises'?'<b id="pendingCount" hidden></b>':''}</a>`).join('')
+).join('');
+function menu(open) {
+  const drawer = mobile.matches;
+  document.body.classList.toggle('compact', !drawer && !open);
+  document.body.classList.toggle('drawer', drawer && open);
+  el('shade').hidden = !(drawer && open);
+  el('sidebar').inert = drawer && !open;
+  document.querySelector('main').inert = drawer && open;
+  const label = open ? 'Recolher menu' : 'Abrir menu';
+  el('toggle').title = label;
+  el('toggle').setAttribute('aria-label', label);
+  el('toggle').setAttribute('aria-expanded', String(open));
+  if (drawer && open) el('closeMenu').focus();
+}
+const initMenu = () => menu(!mobile.matches && localStorage.getItem('utd-menu') !== 'compact');
+initMenu();
+mobile.onchange = initMenu;
+el('toggle').onclick = () => {
+  const open = el('toggle').getAttribute('aria-expanded') !== 'true';
+  menu(open);
+  if (!mobile.matches) localStorage.setItem('utd-menu',open?'open':'compact');
+};
+function closeDrawer() {
+  if (document.body.classList.contains('drawer')) {
+    menu(false);
+    el('toggle').focus();
+  }
+}
+el('closeMenu').onclick = el('shade').onclick = closeDrawer;
+function theme(dark) {
+  document.documentElement.dataset.theme = dark?'dark':'light';
+  el('theme').setAttribute('aria-pressed', String(dark));
+}
+theme(localStorage.getItem('utd-theme')==='dark');
+el('theme').onclick = () => {
+  theme(document.documentElement.dataset.theme !== 'dark');
+  localStorage.setItem('utd-theme',document.documentElement.dataset.theme);
+};
+
+function route() {
+  const key = location.hash.slice(1);
+  view = Object.hasOwn(pages,key) ? key : 'geral';
+  el('title').textContent = el('crumb').textContent = pages[view];
+  el('section').textContent = sections.Gestão.includes(view) ? 'Gestão' : 'Monitoramento';
+  el('feederLabel').hidden = view === 'importacoes';
+  document.title = pages[view]+' · UTD Piedade';
+  for (const link of nav.querySelectorAll('a')) {
+    if (link.hash === '#'+view) link.setAttribute('aria-current','page');
+    else link.removeAttribute('aria-current');
+  }
+  closeDrawer();
+  render();
+  window.scrollTo(0,0);
+}
+function go(key) {
+  if (location.hash === '#'+key) route();
+  else location.hash = key;
+}
+window.onhashchange = route;
+el('sidebar').addEventListener('click', e => {
+  if (e.target.closest('a')?.hash === location.hash) route();
+});
+function feeders() {
+  const items = [...new Set(db.rows.filter(r=>r[7].startsWith(el('month').value)).map(r=>r[4]))].sort();
+  el('feeder').innerHTML = options([['','Todos os alimentadores'],...items.map(f=>[f,f])],el('feeder').value);
+}
+function resetTables() {
+  for (const state of Object.values(tables)) {
+    state.page = 0;
+    state.filter = null;
+  }
+}
+el('month').onchange = () => { feeders(); resetTables(); render(); };
+el('feeder').onchange = () => { resetTables(); render(); };
+async function load(month=el('month').value) {
+  const res = await fetch('/api/dashboard');
+  if (!res.ok) throw Error('Não foi possível carregar a base.');
+  db = await res.json();
+  db.rows.sort(byDate);
+  reviewed = new Set(db.analisadas);
+  const months = [...new Set(db.rows.map(r=>r[7].slice(0,7)))].sort().reverse();
+  el('month').innerHTML = options(months.map(m=>[m,monthName(m)]),month);
+  feeders();
+  el('month').disabled = el('feeder').disabled = !db.rows.length;
+  resetTables();
+  render();
+}
+const filtered = r => r[7].startsWith(el('month').value) && (!el('feeder').value || r[4]===el('feeder').value);
+function render() {
+  if (!db) return;
+  const content = el('content');
+  selection = db.rows.filter(filtered);
+  const changes = db.changes.filter(c=>filtered(c[2]));
+  const count = selection.filter(pending).length;
+  el('pendingCount').hidden = !count;
+  el('pendingCount').textContent = fmt(count);
+  el('pendingCount').title = count+' análises obrigatórias pendentes';
+  if (!db.rows.length) {
+    content.innerHTML = '<div class="panel empty">Importe uma planilha para visualizar as ocorrências.</div>';
+    return;
+  }
+  if (view==='geral') {
+    filters = [];
+    const drill = (label,test) => filters.push({label,test})-1;
+    content.innerHTML = overview(selection,db.rows,changes,pending,drill,recent(selection));
+  } else if (tables[view]) {
+    content.innerHTML = tablePanel();
+    updateTable();
+  } else if (view==='revisoes') {
+    content.innerHTML = `<section class="panel"><h2>Histórico de revisões</h2>${
+      changes.filter(c=>c[1]).map(([d,a,b]) => `<p class="log"><button class="link" data-id="${esc(b[0])}">${esc(b[0])}</button>
+        ${date(d)} · CHI ${fmt(a[3])} → ${fmt(b[3])}</p>`).join('') ||
+      '<p class="empty">Nenhuma revisão nesta seleção. As mudanças aparecem após importar uma atualização.</p>'}</section>`;
+  } else {
+    const month = el('month').value;
+    const logs = db.imports.filter(l=>l.mes===month);
+    const added = new Set(db.changes.filter(c=>!c[1]).map(c=>c[2][0]));
+    const base = db.rows.filter(r=>r[7].startsWith(month)&&!added.has(r[0])).length;
+    content.innerHTML = `<section class="panel"><h2>Cargas da competência</h2>
+      ${logs.map(l=>`<p class="log"><b>${date(l.referencia)}</b> · ${l.novas} novas · ${l.alteradas} alteradas · ${l.inalteradas} inalteradas</p>`).join('')}
+      <p class="log">Base inicial · ${base} ocorrências</p></section>`;
+  }
+}
+
+function reviewSummary() {
+  const required = selection.filter(mandatory);
+  const left = required.filter(pending).length;
+  const done = required.length-left;
+  const percent = required.length ? Math.round(100*done/required.length) : 0;
+  return `<section class="panel summary">
+    <div><h2>Análises obrigatórias</h2><p>Ocorrências com CHI acima de 100</p></div>
+    <div class="progress"><strong>${done} de ${required.length} concluídas</strong><span>${required.length?percent+'%':'—'}</span>
+      <div class="track"><div style="width:${percent}%"></div></div></div>
+    <button class="pendingLink" data-status="pending">${icon('clock')}${left} pendentes ${icon('right')}</button></section>`;
+}
+function tablePanel() {
+  const state = tables[view];
+  return `${view==='analises'?reviewSummary():''}<section class="panel tablePanel" id="list">
+    <div class="toolbar"><h2>${view==='analises'?'Fila de análise':'Todas as ocorrências'} <span id="found" aria-live="polite"></span></h2>
+      <label class="input">${icon('search')}<input type="search" id="query" aria-label="Buscar nesta lista" placeholder="ID, causa ou equipamento" value="${esc(state.term)}"></label>
+      <label class="select"><select id="statusFilter" aria-label="Situação da análise">${options(statuses.map(([id,label])=>[id,id?label:'Todas as situações']),state.status)}</select></label>
+    </div><div id="results"></div></section>`;
+}
+const fields = {0:'Ocorrência',7:'Início',4:'Alimentador',5:'Equipamento',8:'Causa',3:'CHI',9:'Análise',10:'Ação'};
+const collator = new Intl.Collator('pt-BR',{numeric:true});
+function mobileSort(state,columns) {
+  const sortOptions = [['',view==='analises'?'Pendentes primeiro':'Mais recentes']];
+  for (const i of columns.filter(i=>i!==10)) {
+    const labels = i===7 ? ['Mais antigas','Mais recentes'] : i===3 ? ['Menor CHI','Maior CHI'] : [fields[i]+' ↑',fields[i]+' ↓'];
+    sortOptions.push([i+':1',labels[0]]);
+    if (i!==7 || view==='analises') sortOptions.push([i+':-1',labels[1]]);
+  }
+  return `<label class="mobileSort">${icon('sort')} Ordenar por
+    <select id="mobileSort">${options(sortOptions,state.sort+':'+state.direction)}</select></label>`;
+}
+function table(rows, state) {
+  const review = view==='analises';
+  const columns = review ? [0,7,4,8,3,9,10] : [0,7,4,5,8,3,9];
+  return `${state?mobileSort(state,columns):''}<div class="tablewrap"><table><thead><tr>${columns.map(i=>{
+    const active = state?.sort===i;
+    const desc = active && state.direction===-1;
+    return `<th scope="col" ${active?'aria-sort="'+(desc?'descending':'ascending')+'"':''}>
+      ${!state || i===10 ? fields[i] : `<button data-sort="${i}">${fields[i]}${icon(active?'up':'sort')}</button>`}</th>`;
+  }).join('')}</tr></thead><tbody>${rows.map(r=>{
+    const cells = {
+      0:`<button class="link">${esc(r[0])}</button>`,7:start(r),4:esc(r[4]),5:esc(r[5]),
+      8:esc(cause(r[8])),3:`<strong>${fmt(r[3])}</strong>`,9:badge(r),
+      10:`<button class="edit" data-review="${esc(r[0])}">${reviewed.has(r[0])?'Editar':'Analisar'}${icon('right')}</button>`
+    };
+    return `<tr data-id="${esc(r[0])}">${columns.map(i=>`<td data-col="${i}" data-label="${fields[i]}">${cells[i]}</td>`).join('')}</tr>`;
+  }).join('')}</tbody></table></div>`;
+}
+function recent(rows) {
+  return `<section class="panel tablePanel"><div class="toolbar"><h2>Ocorrências recentes</h2>
+    <button class="link" data-all>Ver todas ${icon('arrow')}</button></div>${table(rows.slice(0,5))}</section>`;
+}
+function updateTable() {
+  const state = tables[view];
+  const {filter,sort,direction,size} = state;
+  const term = normalize(state.term);
+  const inStatus = r => state.status==='required' ? mandatory(r) : !state.status || status(r)===state.status;
+  const list = selection.filter(r=>(!filter || filter.test(r)) && inStatus(r) && matches(r,term));
+  const value = r => sort===9 ? status(r) : r[sort];
+  if (sort!==null) {
+    list.sort((a,b)=>direction*([1,2,3].includes(sort)?a[sort]-b[sort]:collator.compare(value(a),value(b))));
+  } else if (view==='analises') list.sort((a,b)=>Number(pending(b))-Number(pending(a)) || b[3]-a[3]);
+  const pages = Math.ceil(list.length/size);
+  state.page = Math.max(0,Math.min(state.page,pages-1));
+  const offset = state.page*size;
+  el('found').textContent = fmt(list.length);
+  el('results').innerHTML = (filter ? `<button class="chip" data-remove title="Remover filtro">${esc(filter.label)} ${icon('x')}</button>` : '') +
+    (list.length ? table(list.slice(offset,offset+size),state)+`
+    <div class="pager"><label>Por página <select id="size">${options([10,15,25,50].map(n=>[n,n]),size)}</select></label>
+      <span>${offset+1}–${Math.min(offset+size,list.length)} de ${fmt(list.length)}</span>
+      <button data-page="-1" aria-label="Página anterior" ${state.page?'':'disabled'}>${icon('left')}</button>
+      <button data-page="1" aria-label="Próxima página" ${state.page+1>=pages?'disabled':''}>${icon('right')}</button></div>`
+      : '<div class="empty">Nenhuma ocorrência encontrada. <button class="link" data-reset>Limpar filtros da lista</button></div>');
+}
+
+function modal(title, body) {
+  el('modalBody').innerHTML = `<h2 id="modalTitle">${title}</h2>${body}`;
+  if (!el('modal').open) el('modal').showModal();
+  el('modal').scrollTop=0;
+  (el('modalBody').querySelector('input,select') || el('modal').querySelector('.close')).focus();
+}
+el('modal').querySelector('.close').onclick = () => el('modal').close();
+el('modal').onclose = () => { if (!el('modal').open) el('modalBody').replaceChildren(); };
+function details(id, fromSearch=false) {
+  const r = db.rows.find(row=>row[0]===id);
+  const history = db.changes.filter(c=>c[2][0]===id).map(([ref,a,b])=>
+    `<p>${date(ref)} · ${a?'CHI '+fmt(a[3])+' → '+fmt(b[3]):'Primeira importação'}</p>`).join('');
+  const data = [r[1].toLocaleString('pt-BR',{maximumFractionDigits:12}),fmt(r[2]),fmt(r[3]),r[4],r[5],r[6],date(r[7])+' '+r[7].slice(11),cause(r[8])];
+  modal('Ocorrência '+esc(id),`${badge(r)}<dl class="details">
+    ${['DEC','Duração','CHI','Alimentador','Equipamento','Tipo','Início','Causa'].map((key,i)=>`<dt>${key}</dt><dd>${esc(data[i])}</dd>`).join('')}
+    </dl><h3>Histórico</h3>${history||'<p>Registro da base inicial.</p>'}
+    <div class="actions">${fromSearch?'<button class="link" data-back>Voltar à busca</button>':''}
+      <button class="primary" data-review="${esc(id)}">Alterar situação da análise</button></div>`);
+}
+let lastSearch = '';
+function search(term='') {
+  closeDrawer();
+  modal('Buscar ocorrências',`<label class="input">${icon('search')}<input type="search" aria-label="Pesquisar em todas as competências" id="globalQuery" value="${esc(term)}" placeholder="ID, alimentador, equipamento ou causa"></label>
+    <p id="matchCount" role="status"></p><div id="matches"></div>`);
+  let limit = 30;
+  function find() {
+    lastSearch = el('globalQuery').value;
+    const term = normalize(lastSearch);
+    const rows = db.rows.filter(r=>matches(r,term));
+    el('matchCount').textContent = term ? fmt(rows.length)+(rows.length===1?' resultado':' resultados')+' em todas as competências' : 'Mais recentes em todas as competências';
+    el('matches').innerHTML = rows.slice(0,limit).map(r=>`<button data-match="${esc(r[0])}"><span>
+        <strong>${esc(r[0])}</strong> · ${esc(r[4])} · ${esc(r[5])}
+        <small>${date(r[7])} · ${esc(cause(r[8]))}</small></span>${icon('right')}</button>`).join('')+
+        (rows.length>limit?'<button class="link" id="showMore">Mostrar mais ocorrências</button>':'');
+    if (el('showMore')) el('showMore').onclick = () => {
+      const first = limit;
+      limit += 30;
+      find();
+      el('matches').children[first].focus();
+    };
+  }
+  el('globalQuery').oninput = () => { limit = 30; find(); };
+  find();
+}
+el('search').onclick = () => { if (db) search(); };
+document.onkeydown = e => {
+  if (el('modal').open) {
+    if (e.key==='Escape' && el('globalQuery')) {
+      e.preventDefault();
+      el('modal').close();
     }
-    const peak = Math.max(...days.map(day => day.total));
-    const scale = peak || 1;
-    const x = index => 100 * (index + 0.5) / count;
-    const points = days.map((day, i) => x(i) + ',' + (100 - 96 * day.total / scale)).join(' ');
-    const buttons = days.map(({total, top}, i) => {
-        const details = top ? '<span>Ocorrência de maior impacto: <b>' + esc(top[0]) + '</b> (' +
-            fmt(top[3]) + ' CHI)</span><span>Alimentador: ' + esc(top[4]) + '</span><span>Causa: ' +
-            esc(top[8]) + '</span>' : '<span>Sem ocorrências neste dia.</span>';
-        const position = i < count / 2 ? 'right:0' : 'left:0';
-        return '<button class="chi-day" aria-label="Dia '+(i+1)+', CHI '+fmt(total)+'" aria-describedby="chi-tip-'+i+
-            '"><span role="tooltip" class="chi-tip" id="chi-tip-'+i+'" style="'+position+'"><strong>Dia '+
-            (i+1)+' · CHI total '+fmt(total)+'</strong>'+details+'</span></button>';
-    }).join('');
-    const ticks = [1,5,10,15,20,25,count].map(d => '<span style="left:'+x(d-1)+'%">'+d+'</span>').join('');
-    return '<figure class="chi-figure" aria-label="CHI por dia"><div class="chi-scale"><span>'+fmt(scale)+'</span><span>'+
-        fmt(scale/2)+'</span><span>0</span></div><div class="chi-plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">'+
-        '<defs><linearGradient id="shade" x2="0" y2="1"><stop stop-color="var(--green)" stop-opacity=".55"/><stop offset="1" stop-color="var(--green)" stop-opacity=".08"/></linearGradient></defs>'+
-        '<path d="M0 4H100 M0 52H100 M0 100H100" stroke="var(--line)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>'+
-        '<polygon points="'+x(0)+',100 '+points+' '+x(count-1)+',100" fill="url(#shade)"/><polyline points="'+points+
-        '" fill="none" stroke="var(--green)" stroke-width="3" vector-effect="non-scaling-stroke"/></svg><div class="chi-days">'+buttons+
-        '</div></div><div class="chi-dates">'+ticks+'</div></figure><small>Maior CHI diário: '+fmt(peak)+' · dia '+
-        (days.findIndex(day=>day.total===peak)+1)+'</small>';
-}
-function events(rows){let found=rows.filter(r=>!term||r.join(' ').toLocaleLowerCase().includes(term.toLocaleLowerCase()));const limit=view===0?5:25;return '<div class="tablewrap"><table><thead><tr>'+['Ocorrência','Início','Alimentador','Equipamento','Causa','CHI'].map(s=>'<th>'+s+'</th>').join('')+'</tr></thead><tbody>'+found.slice(page*limit,page*limit+limit).map(r=>'<tr data-id="'+esc(r[0])+'"><td><button class="link">'+esc(r[0])+'</button></td>'+[r[7].slice(8,10)+'/'+r[7].slice(5,7)+' '+r[7].slice(11,16),r[4],r[5],r[8],fmt(r[3])].map(s=>'<td>'+esc(s)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+(!found.length?'<p class="empty">Nenhuma ocorrência encontrada.</p>':'')+(view===1?'<div class="pager"><button class="more" data-page="-1" '+(!page?'disabled':'')+'>Anterior</button>'+ (page+1)+' / '+Math.max(1,Math.ceil(found.length/limit))+'<button class="more" data-page="1" '+((page+1)*limit>=found.length?'disabled':'')+'>Próxima</button></div>':'')}
-function rank(rows,idx,fn){const total=rows.reduce((sum,r)=>sum+fn(r),0);const data=group(rows,idx,fn).slice(0,5);return '<div class="bars">'+data.map(([k,v])=>'<button class="rank" data-search="'+esc(k)+'"><span>'+esc(k)+'<b>'+fmt(v)+' · '+fmt(Math.round(100*v/(total||1)))+'% do total</b></span><div class="track"><div class="fill" style="width:'+100*v/(data[0][1]||1)+'%"></div></div></button>').join('')+'</div>'}
-function render(){if(!db)return;let rows=db.rows.filter(filtered).sort((a,b)=>b[7].localeCompare(a[7])),changes=db.changes.filter(c=>filtered(c[2])),out='';
-if(view===0){const counts=group(rows,5,()=>1);out='<div class="kpis">'+[['CHI total',rows.reduce((n,r)=>n+r[3],0),'Impacto na competência',4],['Ocorrências',rows.length,'Eventos registrados',1],['Reincidentes',counts.filter(c=>c[1]>1).length,'Dispositivos com 2+ eventos',2],['CHI salvo',changes.reduce((n,[,a,b])=>n+(a?Math.max(0,a[3]-b[3]):0),0),'Reduções registradas',6]].map(([k,v,s,i])=>'<div class="card"><div class="cardhead">'+k+'<i>'+icon(i)+'</i></div><strong class="value">'+fmt(v)+'</strong><small>'+s+'</small></div>').join('')+'</div><div class="plots"><div class="panel"><h2>Evolução do CHI</h2><small>Impacto diário na competência</small>'+daily(rows)+'</div><div class="panel"><div class="cardhead"><h2>Ranking de CHI</h2><select id="dimension" aria-label="Agrupar ranking">'+[[4,'Alimentador'],[8,'Causa'],[5,'Dispositivo']].map(([k,s])=>'<option value="'+k+'" '+(dimension===k?'selected':'')+'>'+s+'</option>').join('')+'</select></div>'+rank(rows,dimension,r=>r[3])+'</div></div><div class="panel"><div class="cardhead"><h2>Ocorrências recentes</h2><button class="more" data-nav="1">Ver todas</button></div>'+events(rows)+'</div><div class="panel" style="margin-top:16px"><h2>Atuações por equipamento</h2><small>Dispositivos com mais ocorrências no período</small>'+rank(rows,5,()=>1)+'</div>'}
-if(view===0)out=reviewSummary(rows)+out+(el('month').value?insights(rows):'');
-if(view===4)out=reviewPanel(rows);
-if(view===1)out='<div class="panel"><input id="query" aria-label="Buscar ocorrências" placeholder="Buscar ocorrência, causa ou equipamento" style="width:360px"><div id="results">'+events(rows)+'</div></div>';
-if(view===2)out='<div class="panel"><h2>Histórico de revisões</h2>'+ (changes.some(c=>c[1])?changes.filter(c=>c[1]).map(([d,a,b])=>'<p><button class="link" data-id="'+esc(b[0])+'">'+esc(b[0])+'</button> · '+esc(d)+' · CHI '+fmt(a[3])+' → '+fmt(b[3])+'</p>').join(''):'<p class="empty">Nenhuma revisão nesta seleção. As mudanças aparecem após importar uma atualização.</p>')+'</div>';
-if(view===3){let logs=db.imports.filter(l=>l.mes===el('month').value);out='<div class="panel"><h2>Cargas da competência</h2>'+logs.map(l=>'<p class="empty"><b>'+esc(l.referencia)+'</b> · '+l.novas+' novas · '+l.alteradas+' alteradas · '+l.inalteradas+' inalteradas</p>').join('')+'<p class="empty">Base inicial · '+db.rows.filter(r=>r[7].startsWith(el('month').value)&&!db.changes.some(c=>!c[1]&&c[2][0]===r[0])).length+' ocorrências</p></div>'}
-el('content').innerHTML=out;if(el('query')){el('query').value=term;el('query').oninput=e=>{term=e.target.value;page=0;el('results').innerHTML=events(rows)}}if(el('dimension'))el('dimension').onchange=e=>{dimension=Number(e.target.value);render()}}
-document.onclick=e=>{let b=e.target.closest('button,[data-id]');if(!b)return;if(b.dataset.review!==undefined){openReview(b.dataset.review);return}let tr=b.closest('[data-id]');if(tr){let r=db.rows.find(r=>r[0]===tr.dataset.id);el('modalBody').innerHTML='<h2>Ocorrência '+esc(r[0])+'</h2><dl class="details">'+['Identificador','DEC','Duração','CHI','Alimentador','Equipamento','Tipo','Início','Causa'].map((k,i)=>'<dt>'+k+'</dt><dd>'+esc(r[i])+'</dd>').join('')+'</dl><h3>Histórico</h3>'+ (db.changes.filter(c=>c[2][0]===r[0]).map(([ref,a,b])=>'<p>'+esc(ref)+' · '+(a?'CHI '+fmt(a[3])+' → '+fmt(b[3]):'Primeira importação')+'</p>').join('')||'<p>Registro da base inicial.</p>');el('modal').showModal()}else if(b.dataset.nav!==undefined)nav(+b.dataset.nav);else if(b.dataset.page){page+=+b.dataset.page;render()}else if(b.dataset.search){nav(1);term=b.dataset.search;render()}};
-el('month').onchange=()=>{feeders();page=0;render()};el('feeder').onchange=()=>{page=0;render()};document.querySelector('.close').onclick=()=>el('modal').close();
-el('upload').onclick=()=>{el('modalBody').innerHTML='<h2>Importar planilha</h2><p>Envie uma competência no modelo DEC FEC.</p><form id="form"><label>Arquivo Excel (.xlsx, até 4 MB)<input id="file" required type="file" accept=".xlsx"></label><label>Data da extração<input id="ref" required type="date"></label>'+(db?.managed!==false?'<label>Código do responsável<input id="token" required type="password" autocomplete="off"></label>':'')+'<button class="primary">Importar</button><p id="status" role="status"></p></form>';el('ref').value=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);el('modal').showModal();el('form').onsubmit=async e=>{e.preventDefault();const btn=e.target.querySelector('button');btn.disabled=true;el('status').textContent='Validando planilha…';try{const res=await fetch('/api/dashboard?ref='+el('ref').value,{method:'POST',headers:el('token')?{Authorization:'Bearer '+el('token').value}:{},body:el('file').files[0]}),l=await res.json();if(!res.ok)throw Error(l.erro);await load();el('month').value=l.mes;feeders();nav(3);el('status').textContent='Carga concluída. '+l.novas+' novas, '+l.alteradas+' alteradas, '+l.inalteradas+' inalteradas.'}catch(err){el('status').textContent=err.message}finally{btn.disabled=false}}};
-load().catch(e=>el('content').textContent=e.message)
+    return;
+  }
+  if (e.key==='Escape') closeDrawer();
+  if (db && e.key==='/' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.target.matches('input,select,textarea')) {
+    e.preventDefault();
+    search();
+  }
+};
 
-function insights(rows){
-    const month=el('month').value, feeder=el('feeder').value;
-    const prev=new Date(month+'-15T12:00:00Z');
-    prev.setUTCMonth(prev.getUTCMonth()-1);
-    const key=prev.toISOString().slice(0,7);
-    const baseline=db.rows.filter(r=>r[7].startsWith(key));
-    const past=baseline.filter(r=>!feeder||r[4]===feeder);
-    const total=(items,index)=>items.reduce((acc,r)=>acc+r[index],0);
-    const mean=items=>items.length?fmt(total(items,2)/items.length):'—';
-    const hours=[0,6,12,18].map(h=>rows.filter(r=>{const hour=Number(r[7].slice(11,13));return hour>=h && hour<h+6}).length);
-    const max=Math.max(1,...hours);
-    return '<section class="panel insights"><h2>Desempenho operacional</h2><p>Comparativo das ocorrências disponíveis em cada competência. Meses em andamento podem ter cobertura parcial.</p><div class="tablewrap"><table><thead><tr><th>Período</th><th>Ocorrências</th><th>CHI</th><th>Duração média registrada¹</th></tr></thead><tbody>'+
-        [[month,rows],...(baseline.length?[[key,past]]:[])].map(([m,list])=>'<tr><td>'+monthName(m)+'</td><td>'+fmt(list.length)+'</td><td>'+fmt(total(list,3))+'</td><td>'+mean(list)+'</td></tr>').join('')+'</tbody></table></div>'+
-        (baseline.length?'':'<small>Sem base do mês anterior para comparação.</small>')+
-        '<h3>Volume por horário de início</h3>'+hours.map((count,i)=>'<div class="rank"><span>'+String(i*6).padStart(2,'0')+'h a '+String(i*6+5).padStart(2,'0')+'h59 <b>'+fmt(count)+'</b></span><div class="track"><div class="fill" style="width:'+100*count/max+'%"></div></div></div>').join('')+
-        '<p>¹ Média da coluna DURAÇÃO, na unidade da origem. As planilhas não informam técnico, status, chegada ou encerramento. Produtividade individual, pendências e tempo de atendimento não podem ser medidos.</p></section>';
-}
-
-const mandatory = row => row[3] > 100;
-function reviewSummary(rows) {
-    const required = rows.filter(mandatory);
-    const done = required.filter(row => reviewed.has(row[0])).length;
-    return '<section class="panel review-summary"><div class="cardhead"><h2>Análises obrigatórias</h2>' +
-        (view === 0 ? '<button class="more" data-nav="4">Abrir análises</button>' : '') +
-        '</div><p><strong>' + done + ' de ' + required.length + '</strong> analisadas · ' +
-        (required.length - done) + ' pendentes</p><small>Ocorrências com CHI acima de 100 na seleção.</small></section>';
-}
-
-function reviewPanel(rows) {
-    const pending = row => mandatory(row) && !reviewed.has(row[0]);
-    const list = rows.filter(row => !pendingOnly || pending(row))
-        .sort((a,b) => Number(pending(b)) - Number(pending(a)) || b[3] - a[3]);
-    const size = 25;
-    const pages = Math.max(1, Math.ceil(list.length / size));
-    page = Math.min(page, pages - 1);
-    const lines = list.slice(page * size, (page + 1) * size).map(row =>
-        '<tr><td><button class="link" data-id="'+esc(row[0])+'">'+esc(row[0])+'</button></td><td>'+esc(row[4])+
-        '</td><td>'+fmt(row[3])+'</td><td>'+(mandatory(row)?'<span class="required">Obrigatória</span>':'Opcional')+
-        '</td><td>'+(reviewed.has(row[0])?'Analisada':'Não analisada')+'</td><td><button class="more" data-review="'+
-        esc(row[0])+'">Alterar situação</button></td></tr>').join('');
-    return reviewSummary(rows)+'<section class="panel"><div class="cardhead"><h2>Fila de análise</h2><label class="review-options"><input type="checkbox" id="pendingOnly" '+
-        (pendingOnly?'checked':'')+'> Pendências obrigatórias</label></div><div class="tablewrap"><table><thead><tr>'+
-        ['Ocorrência','Alimentador','CHI','Análise','Situação','Ação'].map(title=>'<th>'+title+'</th>').join('')+
-        '</tr></thead><tbody>'+lines+'</tbody></table></div>'+(lines?'':'<p class="empty">Nenhuma ocorrência nesta seleção.</p>')+
-        '<div class="pager"><button class="more" data-page="-1" '+(page===0?'disabled':'')+'>Anterior</button>'+
-        (page+1)+' / '+pages+'<button class="more" data-page="1" '+(page+1>=pages?'disabled':'')+'>Próxima</button></div></section>';
-}
-
-document.addEventListener('change', e => {
-    if (e.target.id === 'pendingOnly') {
-        pendingOnly = e.target.checked;
-        page = 0;
-        render();
-    }
+document.addEventListener('input',e=>{
+  if (e.target.id==='query') {
+    Object.assign(tables[view],{term:e.target.value,page:0});
+    updateTable();
+  }
+});
+document.addEventListener('change',e=>{
+  const {id,value} = e.target;
+  if (id==='mobileSort') {
+    const [sort,direction] = value.split(':');
+    Object.assign(tables[view],{page:0,sort:sort?+sort:null,direction:+direction || -1});
+    updateTable();
+    el(id).focus({preventScroll:true});
+  } else if (id==='size' || id==='statusFilter') {
+    Object.assign(tables[view],{page:0,...(id==='size'?{size:+value}:{status:value})});
+    updateTable();
+    el(id)?.focus({preventScroll:true});
+  } else if (Object.hasOwn(chartSettings,id)) {
+    chartSettings[id] = value;
+    render();
+    el(id).focus({preventScroll:true});
+  }
+});
+document.addEventListener('click',e=>{
+  const button = e.target.closest('button,[data-id],[data-drill]');
+  if (!button) return;
+  const d = button.dataset;
+  if ('review' in d) return openReview(d.review);
+  if ('match' in d) return details(d.match,true);
+  if ('back' in d) return search(lastSearch);
+  if ('retry' in d) return startApp();
+  const row = button.closest('[data-id]');
+  if (row) return details(row.dataset.id);
+  if ('drill' in d || 'all' in d) {
+    tables.ocorrencias = {...tableState(),filter:filters[d.drill]};
+    return go('ocorrencias');
+  }
+  if ('status' in d) {
+    tables.analises = {...tableState(),status:d.status};
+    return go('analises');
+  }
+  if ('series' in d) {
+    const key = d.series;
+    chartSettings[key] = !chartSettings[key];
+    if (!chartSettings.chi && !chartSettings.volume) chartSettings[key==='chi'?'volume':'chi'] = true;
+    render();
+    document.querySelector(`[data-series="${key}"]`).focus({preventScroll:true});
+    return;
+  }
+  const state = tables[view];
+  if (!state) return;
+  if ('sort' in d) {
+    const col = +d.sort;
+    state.direction = state.sort===col ? -state.direction : [3,7].includes(col)?-1:1;
+    state.sort = col;
+    state.page = 0;
+    updateTable();
+    document.querySelector(`[data-sort="${col}"]`).focus({preventScroll:true});
+  } else if ('page' in d) {
+    state.page += +d.page;
+    updateTable();
+    el('list').scrollIntoView({block:'start'});
+    el('results').querySelector('.link')?.focus({preventScroll:true});
+  } else if ('remove' in d) {
+    state.filter = null;
+    state.page = 0;
+    updateTable();
+  } else if ('reset' in d) {
+    tables[view] = tableState();
+    render();
+  }
 });
 
+let noticeTimer;
+function notify(message) {
+  el('notice').textContent = message;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(()=>el('notice').textContent='',4000);
+}
+function tokenField() {
+  return db?.managed===false ? '' : '<label>Código do responsável<input id="token" type="password" required autocomplete="off"></label>';
+}
+async function submit(form,url,body,headers={}) {
+  const button = form.querySelector('button');
+  const message = form.querySelector('[role=status]');
+  const token = form.querySelector('#token');
+  if (token) headers.Authorization = 'Bearer '+token.value;
+  button.disabled = true;
+  message.textContent = 'Processando…';
+  try {
+    const res = await fetch('/api/dashboard?'+url,{method:'POST',headers,body});
+    const data = await res.json();
+    if (!res.ok) throw Error(data.erro || 'Falha ao salvar.');
+    return data;
+  } catch(err) {
+    message.textContent = err.message;
+    if (!form.isConnected) notify(err.message);
+  } finally {
+    button.disabled = false;
+  }
+}
 function openReview(id) {
-    const done = reviewed.has(id);
-    el('modalBody').innerHTML = '<h2>Análise da ocorrência '+esc(id)+'</h2><form id="reviewForm"><label>Situação <select id="reviewState">'+
-        '<option value="0">Não analisada</option><option value="1">Analisada</option></select></label>'+
-        (db.managed?'<label>Código do responsável<input required type="password" autocomplete="off" id="reviewToken"></label>':'')+
-        '<button class="primary">Salvar análise</button><p role="status"></p></form>';
-    el('reviewState').value = done?'1':'0';
-    el('modal').showModal();
-    el('reviewForm').onsubmit = async e => {
-        e.preventDefault();
-        const form = e.target;
-        const button = form.querySelector('button');
-        const analisada = el('reviewState').value === '1';
-        const headers = {'Content-Type':'application/json'};
-        if (db.managed) headers.Authorization = 'Bearer '+el('reviewToken').value;
-        button.disabled = true;
-        try {
-            const res = await fetch('/api/dashboard?acao=analise',{method:'POST',headers,body:JSON.stringify({id,analisada})});
-            if (!res.ok) throw Error((await res.json()).erro);
-            if (analisada) reviewed.add(id);
-            else reviewed.delete(id);
-            render();
-            if (form.isConnected) el('modal').close();
-        } catch (err) {
-            form.querySelector('[role=status]').textContent = err.message;
-        } finally {
-            button.disabled = false;
-        }
-    };
+  const row = db.rows.find(r=>r[0]===id);
+  modal('Análise da ocorrência '+esc(id),`<p>${esc(row[4])} · ${esc(row[5])} · CHI ${fmt(row[3])}</p>
+    <p>${esc(cause(row[8]))} · Análise ${mandatory(row)?'obrigatória':'opcional'}</p>
+    <form id="reviewForm"><label>Situação<select id="reviewState">
+    ${options([['0','Não analisada'],['1','Analisada']],reviewed.has(id)?'1':'0')}</select></label>
+    ${tokenField()}<button class="primary">Salvar análise</button><p role="status"></p></form>`);
+  el('reviewForm').onsubmit = async e=>{
+    e.preventDefault();
+    const form = e.target;
+    const analisada = el('reviewState').value==='1';
+    const saved = await submit(form,'acao=analise',JSON.stringify({id,analisada}),{'Content-Type':'application/json'});
+    if (!saved) return;
+    if (analisada) reviewed.add(id);
+    else reviewed.delete(id);
+    render();
+    if (form.isConnected) el('modal').close();
+    notify('Análise de '+id+' atualizada.');
+  };
 }
-
-function applyTheme(dark) {
-    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    el('theme').setAttribute('aria-pressed', String(dark));
-    el('theme').textContent = dark ? 'Modo claro' : 'Modo escuro';
-}
-applyTheme(localStorage.getItem('utd-theme') === 'dark');
-el('theme').onclick = () => {
-    applyTheme(document.documentElement.dataset.theme !== 'dark');
-    localStorage.setItem('utd-theme', document.documentElement.dataset.theme);
+el('upload').onclick = () => {
+  modal('Importar planilha',`<p>Envie uma competência no modelo DEC FEC.</p><form id="form">
+    <label>Arquivo Excel (.xlsx, até 4 MB)<input id="file" required type="file" accept=".xlsx"></label>
+    <label>Data da extração<input id="ref" required type="date"></label>${tokenField()}
+    <button class="primary">Importar</button><p role="status"></p></form>`);
+  el('ref').value = new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+  el('form').onsubmit = async e=>{
+    e.preventDefault();
+    const form = e.target;
+    const info = await submit(form,'ref='+el('ref').value,el('file').files[0]);
+    if (!info) return;
+    if (form.isConnected) el('modal').close();
+    try {
+      await load(info.mes);
+      el('search').disabled = false;
+      go('importacoes');
+      notify(`Carga concluída. ${info.novas} novas, ${info.alteradas} alteradas e ${info.inalteradas} inalteradas.`);
+    } catch {
+      notify('Carga concluída. Recarregue a página para atualizar a base.');
+    }
+  };
 };
+async function startApp() {
+  el('search').disabled = true;
+  el('content').textContent = 'Carregando indicadores…';
+  try {
+    await load();
+  } catch {
+    el('content').innerHTML = '<div class="panel empty">Não foi possível carregar a base. <button class="link" data-retry>Tentar novamente</button></div>';
+  } finally {
+    el('search').disabled = !db;
+  }
+}
+route();
+startApp();

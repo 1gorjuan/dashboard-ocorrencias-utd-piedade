@@ -1,1 +1,52 @@
-<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#114c38"><title>Ocorrências · UTD Piedade</title><link rel="stylesheet" href="/style.css"><body><aside><div class="brand"><strong>Ocorrências · UTD Piedade</strong></div><small>MONITORAMENTO</small><nav></nav><footer><span class="pulse"></span> Central de operação</footer></aside><main><header><span>Monitoramento <b> / </b> <strong id="crumb">Visão geral</strong></span><button id="theme" class="more" aria-pressed="false">Modo escuro</button></header><article><div class="heading"><div><div class="eyebrow">UTD PIEDADE</div><h1 id="title">Visão geral</h1><p id="subtitle">Acompanhe o impacto e a recorrência das ocorrências na rede.</p></div><button class="primary" id="upload">↑ &nbsp; Importar planilha</button></div><div class="filters"><label>Competência <select id="month"></select></label><label>Alimentador <select id="feeder"></select></label></div><section id="content" aria-live="polite">Carregando indicadores…</section></article></main><dialog id="modal"><button class="close" aria-label="Fechar">×</button><div id="modalBody"></div></dialog><script src="/app.js"></script></body></html>
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0b342e">
+  <title>Ocorrências · UTD Piedade</title>
+  <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div id="shade" hidden></div>
+  <aside id="sidebar" aria-label="Navegação e pesquisa">
+    <a class="brand" href="#geral" aria-label="UTD Piedade · Visão geral">
+      <svg width="40" height="44" viewBox="0 0 40 44" aria-hidden="true">
+        <path fill="#b6ef76" d="M21 2h15L21 19h15L8 43l8-18H3z"/>
+        <path fill="#60cc89" d="m3 25 18-6-5 6-8 18z"/>
+      </svg>
+      <span>UTD Piedade<small>Gestão de ocorrências</small></span>
+    </a>
+    <button id="closeMenu" aria-label="Fechar menu" data-icon="x"></button>
+    <button id="search" title="Buscar ocorrências" aria-haspopup="dialog"><i data-icon="search"></i><span>Buscar ocorrências</span><kbd>/</kbd></button>
+    <nav aria-label="Seções do painel"></nav>
+    <div class="landscape"></div>
+    <button id="theme" aria-pressed="false" title="Modo escuro"><i data-icon="moon"></i><span>Modo escuro</span><i class="switch"></i></button>
+  </aside>
+  <main>
+    <header>
+      <button id="toggle" data-icon="menu" aria-controls="sidebar" aria-expanded="true" aria-label="Recolher menu"></button>
+      <span class="divider"></span><span id="section">Monitoramento</span><i data-icon="right"></i>
+      <strong id="crumb">Visão geral</strong>
+      <button class="primary" id="upload"><i data-icon="upload"></i>Importar<span> planilha</span></button>
+    </header>
+    <article>
+      <div class="heading">
+        <h1 id="title" tabindex="-1">Visão geral</h1>
+        <div class="filters">
+          <label><i data-icon="calendar"></i><select aria-label="Competência" id="month" disabled></select></label>
+          <label id="feederLabel"><i data-icon="network"></i><select aria-label="Alimentador" id="feeder" disabled></select></label>
+        </div>
+      </div>
+      <section id="content">Carregando indicadores…</section>
+    </article>
+  </main>
+  <dialog id="modal" aria-labelledby="modalTitle">
+    <button class="close" aria-label="Fechar" data-icon="x"></button>
+    <div id="modalBody"></div>
+  </dialog>
+  <div id="notice" role="status"></div>
+</body>
+</html>

@@ -44,7 +44,7 @@ def database():
         query('CREATE TABLE IF NOT EXISTS revisoes(lote TEXT, id TEXT, antes TEXT, depois TEXT, PRIMARY KEY(lote,id))')
         if 'analisada' not in {r[1] for r in query('PRAGMA table_info(eventos)')}:
             query('ALTER TABLE eventos ADD COLUMN analisada BOOLEAN NOT NULL DEFAULT FALSE')
-        if not query('SELECT 1 FROM eventos LIMIT 1').fetchone():
+        if (ROOT/'base.json').is_file() and not query('SELECT 1 FROM eventos LIMIT 1').fetchone():
             rows=json.loads((ROOT/'base.json').read_text())
             db.cursor().executemany(('INSERT INTO eventos (id,dados) VALUES (%s,%s)' if PG else 'INSERT INTO eventos (id,dados) VALUES (?,?)'),[(r[0],json.dumps(r)) for r in rows])
         yield query
