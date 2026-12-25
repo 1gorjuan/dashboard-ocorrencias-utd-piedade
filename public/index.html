@@ -6,8 +6,29 @@
   <meta name="theme-color" content="#0b342e">
   <title>Ocorrências · UTD Piedade</title>
   <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/style.css">
-  <script type="module" src="/app.js"></script>
+  <link rel="stylesheet" href="/style.css?v=4">
+  <!-- A versão da entrada não se propaga aos imports relativos dos módulos. -->
+  <script type="importmap">
+    {
+      "imports": {
+        "/app.js": "/app.js?v=4",
+        "/charts.js": "/charts.js?v=4",
+        "/comparison.js": "/comparison.js?v=4",
+        "/coverage.js": "/coverage.js?v=4",
+        "/recurrences.js": "/recurrences.js?v=4",
+        "/revisions.js": "/revisions.js?v=4",
+        "/ui.js": "/ui.js?v=4"
+      }
+    }
+  </script>
+  <script type="module">
+    import('/app.js').catch(error => {
+      console.error('Falha ao iniciar o painel.', error);
+      const content = document.getElementById('content');
+      content.innerHTML = '<div class="panel empty" role="alert">Não foi possível iniciar o painel. <button class="link">Recarregar página</button></div>';
+      content.querySelector('button').onclick = () => location.reload();
+    });
+  </script>
 </head>
 <body>
   <div id="shade" hidden></div>
@@ -26,21 +47,22 @@
     <button id="theme" aria-pressed="false" title="Modo escuro"><i data-icon="moon"></i><span>Modo escuro</span><i class="switch"></i></button>
   </aside>
   <main>
-    <header>
+    <header class="topbar">
       <button id="toggle" data-icon="menu" aria-controls="sidebar" aria-expanded="true" aria-label="Recolher menu"></button>
       <span class="divider"></span><span id="section">Monitoramento</span><i data-icon="right"></i>
       <strong id="crumb">Visão geral</strong>
       <button class="primary" id="upload"><i data-icon="upload"></i>Importar<span> planilha</span></button>
     </header>
     <article>
-      <div class="heading">
+      <header class="heading">
         <h1 id="title" tabindex="-1">Visão geral</h1>
         <div class="filters">
           <label><i data-icon="calendar"></i><select aria-label="Competência" id="month" disabled></select></label>
           <label id="stationLabel" hidden><i data-icon="station"></i><select aria-label="Subestação" id="station" disabled></select></label>
           <label id="feederLabel"><i data-icon="network"></i><select aria-label="Alimentador" id="feeder" disabled></select></label>
         </div>
-      </div>
+        <dl id="coverage" aria-live="polite" aria-atomic="true" hidden></dl>
+      </header>
       <section id="content">Carregando indicadores…</section>
     </article>
   </main>

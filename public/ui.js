@@ -4,6 +4,10 @@ export const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
 })[char]);
 const number = new Intl.NumberFormat('pt-BR', {maximumFractionDigits:3});
 export const fmt = n => number.format(n);
+// O modelo DEC FEC traz apenas "DURAÇÃO", sem unidade ou conversão.
+const durationUnit = 'unidade desconhecida';
+export const durationLabel = `Duração (${durationUnit})`;
+export const averageDurationLabel = `Duração média (${durationUnit})`;
 export const monthName = key => new Intl.DateTimeFormat('pt-BR', {month:'long',year:'numeric'})
   .format(new Date(key+'-15T12:00:00')).replace(/^./, s => s.toUpperCase());
 export const date = s => s.slice(0,10).split('-').reverse().join('/');
@@ -11,9 +15,13 @@ export const start = row => date(row[7]).slice(0,5)+' · '+row[7].slice(11,16);
 export const normalize = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 export const mandatory = row => row[3] > 100;
 export const total = (rows, i=3) => rows.reduce((sum,r) => sum + r[i], 0);
-export function group(rows, i, amount=()=>1) {
+export function group(rows, field, amount=()=>1) {
+  const keyOf = typeof field==='function' ? field : row=>row[field];
   const values = new Map();
-  for (const row of rows) values.set(row[i], (values.get(row[i]) || 0) + amount(row));
+  for (const row of rows) {
+    const key = keyOf(row);
+    values.set(key, (values.get(key) || 0) + amount(row));
+  }
   return [...values].sort((a,b) => b[1]-a[1]);
 }
 const causes = {

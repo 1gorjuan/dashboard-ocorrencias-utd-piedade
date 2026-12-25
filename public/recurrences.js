@@ -3,12 +3,15 @@ import { el, esc, fmt, icon, group, cause, normalize, start } from './ui.js';
 export const substation = feeder => feeder.trim().match(/^[a-z]+/i)?.[0].toUpperCase() || 'Não identificada';
 const compare = new Intl.Collator('pt-BR',{numeric:true}).compare;
 
-// Rows belong to a single month. Keep the first event for the history only.
+export const equipmentKey = row => JSON.stringify([row[4],row[5]]);
+export const excessEvents = items => items.reduce((sum,item)=>sum+item.events.length-1,0);
+
+// As linhas são da mesma competência. A primeira ocorrência fica só no histórico.
 export function recurrentEquipment(rows) {
   const equipment = new Map();
   for (const row of rows) {
     const feeder = row[4], code = row[5];
-    const key = JSON.stringify([feeder,code]);
+    const key = equipmentKey(row);
     if (!equipment.has(key)) equipment.set(key,{feeder,code,events:[]});
     equipment.get(key).events.push(row);
   }
@@ -77,7 +80,7 @@ export function renderRecurrences(content,rows,modal) {
     const term = normalize(query.value);
     const items = equipment.filter(item=>!term || normalize(item.code).includes(term) ||
       item.reasons.some(([reason])=>normalize(reason).includes(term)));
-    const total = items.reduce((sum,item)=>sum+item.events.length-1,0);
+    const total = excessEvents(items);
     el('repeatTotals').innerHTML = `<span class="kpiLabel green"><i>${icon('bolt')}</i>
       <strong>${fmt(items.length)}</strong> ${items.length===1?'equipamento':'equipamentos'}</span>
       <span class="kpiLabel purple"><i>${icon('repeat')}</i>

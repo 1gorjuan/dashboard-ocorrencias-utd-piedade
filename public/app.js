@@ -1,6 +1,9 @@
-import { el, esc, fmt, icon, options, monthName, date, start, cause, normalize, mandatory } from './ui.js';
-import { overview, chartSettings } from './charts.js';
+import { el, esc, fmt, icon, options, monthName, date, start, cause, normalize, mandatory, durationLabel } from './ui.js';
+import { overview, chartSettings, bindChartEvents } from './charts.js';
+import { coverageHeader } from './coverage.js';
+import { comparePeriods } from './comparison.js';
 import { substation, renderRecurrences } from './recurrences.js';
+import { revisionsPanel, occurrenceHistory } from './revisions.js';
 
 const pages = {
   geral:'Visão geral', ocorrencias:'Ocorrências', reincidentes:'Reincidentes', analises:'Análises',
@@ -12,7 +15,7 @@ const tables = { ocorrencias:tableState(), analises:tableState() };
 function tableState() {
   return { page:0, size:15, term:'', status:'', sort:null, direction:-1, filter:null };
 }
-let db, reviewed, view, selection, filters;
+let db, reviewed, view, selection, filters, cardFilter;
 const pending = r => mandatory(r) && !reviewed.has(r[0]);
 const matches = (r, term) => !term || normalize([...r, date(r[7]), cause(r[8])].join(' ')).includes(term);
 const byDate = (a,b) => b[7].localeCompare(a[7]);
@@ -27,6 +30,7 @@ function badge(r) {
   return `<span class="badge ${status(r)}">${{pending:'Pendente',done:'Analisada',optional:'Opcional'}[status(r)]}</span>`;
 }
 document.querySelectorAll('[data-icon]').forEach(item => item.innerHTML = icon(item.dataset.icon));
+bindChartEvents(el('content'));
 const nav = document.querySelector('nav');
 nav.innerHTML = Object.entries(sections).map(([section,keys]) =>
   `<h2>${section}</h2>`+keys.map(key => `<a href="#${key}" title="${pages[key]}" aria-label="${pages[key]}">
@@ -73,6 +77,7 @@ el('theme').onclick = () => {
 function route() {
   const key = location.hash.slice(1);
   view = Object.hasOwn(pages,key) ? key : 'geral';
+  if (cardFilter?.view!==view) cardFilter = null;
   el('title').textContent = view==='reincidentes' ? 'Equipamentos reincidentes' : pages[view];
   el('crumb').textContent = pages[view];
   el('section').textContent = sections.Gestão.includes(view) ? 'Gestão' : 'Monitoramento';
@@ -91,7 +96,8 @@ function route() {
   render();
   window.scrollTo(0,0);
 }
-function go(key) {
+function go(key,period) {
+  if (period) cardFilter = {view:key,...period};
   if (location.hash === '#'+key) route();
   else location.hash = key;
 }
@@ -108,12 +114,18 @@ function feeders() {
   el('feeder').innerHTML = options([['','Todos os alimentadores'],...available.map(f=>[f,f])],el('feeder').value);
 }
 function resetTables() {
+  cardFilter = null;
   for (const state of Object.values(tables)) {
     state.page = 0;
     state.filter = null;
   }
 }
-el('month').onchange = el('station').onchange = () => { feeders(); resetTables(); render(); };
+el('month').onchange = el('station').onchange = e => {
+  if (e.target.id==='month') chartSettings.comparison = '';
+  feeders();
+  resetTables();
+  render();
+};
 el('feeder').onchange = () => { resetTables(); render(); };
 async function load(month=el('month').value) {
   const res = await fetch('/api/dashboard');
@@ -123,49 +135,61 @@ async function load(month=el('month').value) {
   reviewed = new Set(db.analisadas);
   const months = [...new Set(db.rows.map(r=>r[7].slice(0,7)))].sort().reverse();
   el('month').innerHTML = options(months.map(m=>[m,monthName(m)]),month);
+  chartSettings.comparison = '';
   feeders();
   el('month').disabled = el('station').disabled = el('feeder').disabled = !db.rows.length;
   resetTables();
   render();
 }
-const filtered = r => r[7].startsWith(el('month').value) && (!el('feeder').value || r[4]===el('feeder').value);
 function render() {
   if (!db) return;
   const content = el('content');
-  selection = db.rows.filter(filtered);
-  const changes = db.changes.filter(c=>filtered(c[2]));
+  const month = el('month').value;
+  const feeder = el('feeder').value;
+  const inFeeder = r => !feeder || r[4]===feeder;
+  const rows = feeder ? db.rows.filter(inFeeder) : db.rows;
+  selection = rows.filter(r=>r[7].startsWith(month));
+  if (cardFilter) selection = selection.filter(cardFilter.test);
+  const changes = db.changes.filter(([,,r])=>inFeeder(r) && r[7].startsWith(month));
   const count = selection.filter(pending).length;
   el('pendingCount').hidden = !count;
   el('pendingCount').textContent = fmt(count);
   el('pendingCount').title = count+' análises obrigatórias pendentes';
+  const coverage = el('coverage');
+  coverage.hidden = !db.rows.length;
   if (!db.rows.length) {
     content.innerHTML = '<div class="panel empty">Importe uma planilha para visualizar as ocorrências.</div>';
     return;
   }
+  const station = el('station').value;
+  let visible = selection;
+  if (view==='importacoes') visible = db.rows.filter(r=>r[7].startsWith(month));
+  else if (station) visible = selection.filter(r=>substation(r[4])===station);
+  // Os filtros preservam a ordem decrescente de início definida em load().
+  const summary = coverageHeader(month,db.imports,visible[0]?.[7]);
+  if (coverage.innerHTML!==summary) coverage.innerHTML = summary;
   if (view==='geral') {
     filters = [];
     const drill = (label,test) => filters.push({label,test})-1;
-    content.innerHTML = overview(selection,db.rows,changes,pending,drill,recent(selection));
+    const comparison = comparePeriods({month,imports:db.imports,rows,mode:chartSettings.comparison});
+    content.innerHTML = overview(selection,comparison,changes,pending,drill,recent(selection));
   } else if (view==='reincidentes') {
-    const station = el('station').value;
-    renderRecurrences(content,selection.filter(r=>!station || substation(r[4])===station),modal);
+    renderRecurrences(content,visible,modal);
   } else if (tables[view]) {
     content.innerHTML = tablePanel();
     updateTable();
   } else if (view==='revisoes') {
-    content.innerHTML = `<section class="panel"><h2>Histórico de revisões</h2>${
-      changes.filter(c=>c[1]).map(([d,a,b]) => `<p class="log"><button class="link" data-id="${esc(b[0])}">${esc(b[0])}</button>
-        ${date(d)} · CHI ${fmt(a[3])} → ${fmt(b[3])}</p>`).join('') ||
-      '<p class="empty">Nenhuma revisão nesta seleção. As mudanças aparecem após importar uma atualização.</p>'}</section>`;
+    content.innerHTML = revisionsPanel(changes);
   } else {
-    const month = el('month').value;
     const logs = db.imports.filter(l=>l.mes===month);
     const added = new Set(db.changes.filter(c=>!c[1]).map(c=>c[2][0]));
-    const base = db.rows.filter(r=>r[7].startsWith(month)&&!added.has(r[0])).length;
+    const base = visible.filter(r=>!added.has(r[0])).length;
     content.innerHTML = `<section class="panel"><h2>Cargas da competência</h2>
       ${logs.map(l=>`<p class="log"><b>${date(l.referencia)}</b> · ${l.novas} novas · ${l.alteradas} alteradas · ${l.inalteradas} inalteradas</p>`).join('')}
       <p class="log">Base inicial · ${base} ocorrências</p></section>`;
   }
+  if (cardFilter) content.insertAdjacentHTML('afterbegin',
+    `<button class="chip" data-remove-period title="Remover filtro de período">${esc(cardFilter.label)} ${icon('x')}</button>`);
 }
 
 function reviewSummary() {
@@ -187,12 +211,13 @@ function tablePanel() {
       <label class="select"><select id="statusFilter" aria-label="Situação da análise">${options(statuses.map(([id,label])=>[id,id?label:'Todas as situações']),state.status)}</select></label>
     </div><div id="results"></div></section>`;
 }
-const fields = {0:'Ocorrência',7:'Início',4:'Alimentador',5:'Equipamento',8:'Causa',3:'CHI',9:'Análise',10:'Ação'};
+const fields = {0:'Ocorrência',7:'Início',4:'Alimentador',5:'Equipamento',8:'Causa',2:durationLabel,3:'CHI',9:'Análise',10:'Ação'};
 const collator = new Intl.Collator('pt-BR',{numeric:true});
 function mobileSort(state,columns) {
   const sortOptions = [['',view==='analises'?'Pendentes primeiro':'Mais recentes']];
   for (const i of columns.filter(i=>i!==10)) {
-    const labels = i===7 ? ['Mais antigas','Mais recentes'] : i===3 ? ['Menor CHI','Maior CHI'] : [fields[i]+' ↑',fields[i]+' ↓'];
+    const labels = i===7 ? ['Mais antigas','Mais recentes'] : i===3 ? ['Menor CHI','Maior CHI'] :
+      i===2 ? ['Menor duração','Maior duração'] : [fields[i]+' ↑',fields[i]+' ↓'];
     sortOptions.push([i+':1',labels[0]]);
     if (i!==7 || view==='analises') sortOptions.push([i+':-1',labels[1]]);
   }
@@ -201,16 +226,16 @@ function mobileSort(state,columns) {
 }
 function table(rows, state) {
   const review = view==='analises';
-  const columns = review ? [0,7,4,8,3,9,10] : [0,7,4,5,8,3,9];
+  const columns = review ? [0,7,4,8,2,3,9,10] : [0,7,4,5,8,2,3,9];
   return `${state?mobileSort(state,columns):''}<div class="tablewrap"><table><thead><tr>${columns.map(i=>{
     const active = state?.sort===i;
     const desc = active && state.direction===-1;
-    return `<th scope="col" ${active?'aria-sort="'+(desc?'descending':'ascending')+'"':''}>
+    return `<th scope="col" data-col="${i}" ${active?'aria-sort="'+(desc?'descending':'ascending')+'"':''}>
       ${!state || i===10 ? fields[i] : `<button data-sort="${i}">${fields[i]}${icon(active?'up':'sort')}</button>`}</th>`;
   }).join('')}</tr></thead><tbody>${rows.map(r=>{
     const cells = {
       0:`<button class="link">${esc(r[0])}</button>`,7:start(r),4:esc(r[4]),5:esc(r[5]),
-      8:esc(cause(r[8])),3:`<strong>${fmt(r[3])}</strong>`,9:badge(r),
+      8:esc(cause(r[8])),2:fmt(r[2]),3:`<strong>${fmt(r[3])}</strong>`,9:badge(r),
       10:`<button class="edit" data-review="${esc(r[0])}">${reviewed.has(r[0])?'Editar':'Analisar'}${icon('right')}</button>`
     };
     return `<tr data-id="${esc(r[0])}">${columns.map(i=>`<td data-col="${i}" data-label="${fields[i]}">${cells[i]}</td>`).join('')}</tr>`;
@@ -253,12 +278,10 @@ el('modal').querySelector('.close').onclick = () => el('modal').close();
 el('modal').onclose = () => { if (!el('modal').open) el('modalBody').replaceChildren(); };
 function details(id, fromSearch=false) {
   const r = db.rows.find(row=>row[0]===id);
-  const history = db.changes.filter(c=>c[2][0]===id).map(([ref,a,b])=>
-    `<p>${date(ref)} · ${a?'CHI '+fmt(a[3])+' → '+fmt(b[3]):'Primeira importação'}</p>`).join('');
   const data = [r[1].toLocaleString('pt-BR',{maximumFractionDigits:12}),fmt(r[2]),fmt(r[3]),r[4],r[5],r[6],date(r[7])+' '+r[7].slice(11),cause(r[8])];
   modal('Ocorrência '+esc(id),`${badge(r)}<dl class="details">
-    ${['DEC','Duração','CHI','Alimentador','Equipamento','Tipo','Início','Causa'].map((key,i)=>`<dt>${key}</dt><dd>${esc(data[i])}</dd>`).join('')}
-    </dl><h3>Histórico</h3>${history||'<p>Registro da base inicial.</p>'}
+    ${['DEC',durationLabel,'CHI','Alimentador','Equipamento','Tipo','Início','Causa'].map((key,i)=>`<dt>${key}</dt><dd>${esc(data[i])}</dd>`).join('')}
+    </dl><h3>Histórico</h3>${occurrenceHistory(db.changes,id)}
     <div class="actions">${fromSearch?'<button class="link" data-back>Voltar à busca</button>':''}
       <button class="primary" data-review="${esc(id)}">Alterar situação da análise</button></div>`);
 }
@@ -334,16 +357,23 @@ document.addEventListener('click',e=>{
   if ('match' in d) return details(d.match,true);
   if ('back' in d) return search(lastSearch);
   if ('retry' in d) return startApp();
-  if ('recurrences' in d) return go('reincidentes');
+  if ('removePeriod' in d) {
+    cardFilter = null;
+    render();
+    el('title').focus();
+    return;
+  }
+  const period = filters?.[d.period];
+  if ('recurrences' in d) return go('reincidentes',period);
   const row = button.closest('[data-id]');
   if (row) return details(row.dataset.id);
   if ('drill' in d || 'all' in d) {
     tables.ocorrencias = {...tableState(),filter:filters[d.drill]};
-    return go('ocorrencias');
+    return go('ocorrencias',period);
   }
   if ('status' in d) {
     tables.analises = {...tableState(),status:d.status};
-    return go('analises');
+    return go('analises',period);
   }
   if ('series' in d) {
     const key = d.series;
@@ -373,6 +403,7 @@ document.addEventListener('click',e=>{
     updateTable();
   } else if ('reset' in d) {
     tables[view] = tableState();
+    cardFilter = null;
     render();
   }
 });
@@ -426,7 +457,7 @@ function openReview(id) {
   };
 }
 el('upload').onclick = () => {
-  modal('Importar planilha',`<p>Envie uma competência no modelo DEC FEC.</p><form id="form">
+  modal('Importar planilha',`<p>Envie uma competência no modelo DEC FEC. A data da extração é a referência da carga e não garante cobertura integral.</p><form id="form">
     <label>Arquivo Excel (.xlsx, até 4 MB)<input id="file" required type="file" accept=".xlsx"></label>
     <label>Data da extração<input id="ref" required type="date"></label>${tokenField()}
     <button class="primary">Importar</button><p role="status"></p></form>`);
