@@ -5,7 +5,7 @@ import { monthCoverage, coverageHeader } from '../public/coverage.js';
 import { overview } from '../public/charts.js';
 import { mandatory } from '../public/ui.js';
 
-const confirmed = day => ({mes:day.slice(0,7),referencia:day,confirmedThrough:day});
+const confirmed = day => ({mes:day.slice(0,7),confirmedThrough:day});
 const event = (day,chi=100,duration=1) => [day,0,duration,chi,'PTZ-01','K1','TRAFO',day+' 23:59:59','INCENDIO'];
 
 function render(comparison,changes=[]) {
@@ -22,9 +22,9 @@ function assertNoVariation(cards) {
   assert.doesNotMatch(withoutDetails,/\d%/);
 }
 
-test('só uma confirmação explícita e válida alimenta o cabeçalho e a comparação',()=>{
+test('confirmações explícitas respeitam a competência e a véspera da extração',()=>{
   const imports = [
-    {mes:'2024-02',referencia:'2024-03-03'},
+    {...confirmed('2024-02-15'),referencia:'2024-02-15'},
     {...confirmed('2024-02-20'),referencia:'2024-02-19'},
     {...confirmed('2024-02-30'),referencia:'2024-03-01'},
     {...confirmed('2024-03-01'),mes:'2024-02'}
@@ -117,11 +117,11 @@ test('limita o dia ao calendário de fevereiro e respeita meses com 30 e 31 dias
   }
 });
 
-test('referência e ocorrências não garantem cobertura de nenhum dos lados',()=>{
+test('sem extração ou confirmação em um dos períodos a variação permanece indisponível',()=>{
   const rows = [event('2024-03-09',60),event('2024-02-01',30)];
   for (const imports of [
-    [],[{mes:'2024-03',referencia:'2024-03-10'},confirmed('2024-02-29')],
-    [confirmed('2024-03-31'),{mes:'2024-02',referencia:'2024-03-01'}]
+    [],[{mes:'2024-02',referencia:'2024-03-01'}],
+    [{mes:'2024-03',referencia:'2024-04-01'}]
   ]) {
     const result = comparePeriods({month:'2024-03',imports,rows});
     assert.equal(result.mode,'fullMonth');
@@ -187,4 +187,36 @@ test('base zero só impede o percentual do indicador afetado, inclusive em um ú
   assert.match(cards,/0%<\/b> Base 1/);
   const zero = comparePeriods({...args,rows:[event('2024-02-01',30)]});
   assert.match(render(zero).cards,/-100%<\/b> Base 30/);
+});
+
+test('a véspera define automaticamente a média, a comparação e a lista dos cartões',()=>{
+  const imports = [
+    {mes:'2026-12',referencia:'2026-12-21'},
+    {mes:'2026-11',referencia:'2026-12-03'}
+  ];
+  const rows = [
+    event('2026-12-01',120),event('2026-12-20',80),event('2026-12-21',300),
+    event('2026-11-20',150),event('2026-11-21',200)
+  ];
+  const result = comparePeriods({month:'2026-12',imports,rows});
+  const {current,base} = result;
+  assert.equal(result.mode,'samePeriod');
+  assert.equal(result.covered,true);
+  assert.deepEqual([current.end,current.days,current.count,current.chi],['2026-12-20',20,2,200]);
+  assert.deepEqual([base.end,base.days,base.count,base.chi],['2026-11-20',20,1,150]);
+  const filters = [];
+  const monthRows = rows.slice(0,3);
+  const html = overview(monthRows,result,[],mandatory,(label,test)=>filters.push(test)-1,'');
+  assert.match(html,/Média de 0,1 por dia coberto/);
+  assert.match(html,/1 ocorrência após o corte/);
+  assert.deepEqual(monthRows.filter(filters[html.match(/data-period="(\d+)"/)[1]]),monthRows.slice(0,2));
+});
+
+test('extração no dia 1º mantém os registros disponíveis sem calcular média nem variação',()=>{
+  const imports = [{mes:'2026-12',referencia:'2026-12-01'},{mes:'2026-11',referencia:'2026-12-01'}];
+  const result = comparePeriods({month:'2026-12',imports,rows:[event('2026-12-01'),event('2026-11-01')]});
+  assert.equal(result.current.count,1);
+  const {cards} = render(result);
+  assert.match(cards,/Média diária indisponível/);
+  assertNoVariation(cards);
 });

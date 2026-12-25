@@ -16,8 +16,9 @@ const modes = [
   ['previousYear','Mesmo período do ano anterior']
 ];
 
-function comparisonNotice({current,base,unequal,covered}) {
+function comparisonNotice({current,base,unequal,covered},outside) {
   const notes = [];
+  if (outside) notes.push(`${fmt(outside)} ${outside===1?'ocorrência após o corte aparece':'ocorrências após o corte aparecem'} nos gráficos e nas listas, fora dos cartões e da comparação.`);
   if (unequal) notes.push(`Recortes desiguais (${current.days} e ${base.days} dias).`);
   if (base.count===null) notes.push('Sem dados na base para esta seleção.');
   else if (current.count===null) notes.push('Sem dados no período atual.');
@@ -99,7 +100,7 @@ function indicators(comparison,days,pending,periodFilter) {
       series:()=>spark(days.map(d=>total(d)),'green')},
     {label:'Ocorrências',glyph:'pulse',color:'blue',value:current.count,action:'data-all',
       detail:current.confirmedThrough ? `Média de ${fmt(current.count/current.days)} por dia coberto` : 'Média diária indisponível',
-      title:current.confirmedThrough ? '' : 'A média diária exige confirmação dos dias cobertos pela carga.',
+      title:current.confirmedThrough ? '' : 'A média diária exige ao menos um dia completo de cobertura. Confira a data da extração em Importações.',
       note:comparisonNote(comparison,current.count,base.count),series:()=>spark(days.map(d=>d.length),'blue')},
     {label:'Equipamentos reincidentes',glyph:'repeat',color:'purple',value:repeats,action:'data-recurrences',
       title:'Cada equipamento é contado no dia da segunda ocorrência no mesmo alimentador. Os eventos excedentes incluem a segunda ocorrência e as seguintes.',
@@ -245,8 +246,9 @@ export function overview(rows,comparison,changes,pending,drill,recent) {
   const {current} = comparison;
   const month = current.month;
   const days = dailyRows(rows,month);
-  const notice = comparisonNotice(comparison);
-  const periodFilter = rows.length>current.rows.length
+  const outside = rows.length-current.rows.length;
+  const notice = comparisonNotice(comparison,outside);
+  const periodFilter = outside
     ? `data-period="${drill(rangeLabel(current),r=>inPeriod(r,current))}"` : '';
   return comparisonControl(comparison,notice)+indicators(comparison,days.slice(0,current.days),pending,periodFilter)+
     `<div class="plots">${evolution(days,month,drill)}${donut(rows,drill)}${ranking(rows,drill)}${distribution(rows,drill)}</div>`+

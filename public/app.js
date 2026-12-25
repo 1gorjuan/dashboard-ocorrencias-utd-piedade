@@ -457,7 +457,7 @@ function openReview(id) {
   };
 }
 el('upload').onclick = () => {
-  modal('Importar planilha',`<p>Envie uma competência no modelo DEC FEC. A data da extração é a referência da carga e não garante cobertura integral.</p><form id="form">
+  modal('Importar planilha',`<p>Envie uma competência no modelo DEC FEC e informe a data real da extração. A cobertura é automática, do dia 1º até a véspera da extração, limitada ao fim do mês.</p><form id="form">
     <label>Arquivo Excel (.xlsx, até 4 MB)<input id="file" required type="file" accept=".xlsx"></label>
     <label>Data da extração<input id="ref" required type="date"></label>${tokenField()}
     <button class="primary">Importar</button><p role="status"></p></form>`);

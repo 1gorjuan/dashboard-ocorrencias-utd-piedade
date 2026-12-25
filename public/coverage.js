@@ -5,15 +5,28 @@ export function monthEnd(month) {
   return new Date(Date.UTC(year,monthNumber,0)).toISOString().slice(0,10);
 }
 
+// A extração DEC FEC cobre dias inteiros até a véspera, inclusive nos lotes antigos.
+function previousDay(reference) {
+  if (typeof reference!=='string' || !/^\d{4}-\d{2}-\d{2}$/.test(reference)) return null;
+  const day = new Date(reference+'T00:00:00Z');
+  if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0,10)!==reference) return null;
+  day.setUTCDate(day.getUTCDate()-1);
+  return day.toISOString().slice(0,10);
+}
+
 export function monthCoverage(month, imports) {
+  const start = month+'-01';
   const end = monthEnd(month);
   let reference = null, confirmedThrough = null;
-  for (const {mes, referencia, confirmedThrough:through} of imports) {
+  for (const {mes, referencia, confirmedThrough:explicit} of imports) {
     if (mes!==month) continue;
+    const previous = previousDay(referencia);
+    if (referencia!=null && (!previous || referencia<start)) continue;
     if (referencia && (!reference || referencia>reference)) reference = referencia;
-    // A API aceita cargas parciais. Só uma confirmação explícita cobre os dias desde o dia 1.
+    const limit = previous && previous<end ? previous : end;
+    const through = explicit ?? (previous && limit);
     if (typeof through==='string' && /^\d{4}-\d{2}-\d{2}$/.test(through) &&
-        through>=month+'-01' && through<=end && (!referencia || through<=referencia) &&
+        through>=start && through<=limit &&
         (!confirmedThrough || through>confirmedThrough)) confirmedThrough = through;
   }
   const cutoff = reference && reference>end ? end : reference;
