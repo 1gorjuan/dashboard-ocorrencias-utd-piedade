@@ -4,6 +4,25 @@ export const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
 })[char]);
 const number = new Intl.NumberFormat('pt-BR', {maximumFractionDigits:3});
 export const fmt = n => number.format(n);
+const percentage = new Intl.NumberFormat('pt-BR', {style:'percent',minimumFractionDigits:1,maximumFractionDigits:1});
+export const percent = fraction => percentage.format(fraction);
+export const countLabel = (n,singular='ocorrência',plural=singular+'s') => fmt(n)+' '+(n===1?singular:plural);
+export function onSearch(input,update) {
+  let timer;
+  input.oninput = () => {
+    clearTimeout(timer);
+    timer = setTimeout(()=>{ if (input.isConnected) update(input.value); },150);
+  };
+}
+export function preference(key,value) {
+  try {
+    if (value===undefined) return localStorage.getItem(key);
+    localStorage.setItem(key,value);
+  } catch {
+    // O painel continua utilizável quando o navegador bloqueia a persistência.
+    return null;
+  }
+}
 // O modelo DEC FEC traz apenas "DURAÇÃO", sem unidade ou conversão.
 const durationUnit = 'unidade desconhecida';
 export const durationLabel = `Duração (${durationUnit})`;
@@ -25,13 +44,20 @@ export function group(rows, field, amount=()=>1) {
   return [...values].sort((a,b) => b[1]-a[1]);
 }
 const causes = {
+  'ARVORE SOBRE A REDE DE DISTRIBUICAO':'Árvore sobre a rede de distribuição',
+  'DESCARGA ATMOSFERICA':'Descarga atmosférica',
   'FALHA EM CONEXAO':'Falha em conexão', 'INCENDIO':'Incêndio',
   'INTERFERENCIA DE TERCEIROS':'Interferência de terceiros',
   'DETERIORACAO DE MATERIAL - ENVELHECIMENTO':'Deterioração de material (envelhecimento)',
   'DESLIGAMENTO PARA CONSTRUCAO':'Desligamento para construção',
   'CORROSAO / OXIDACAO / FUNDIDO':'Corrosão / oxidação / fundido'
 };
-export const cause = s => causes[s] || (s === s.toUpperCase() ? s[0]+s.slice(1).toLowerCase() : s);
+export function cause(value) {
+  const s = String(value ?? '').trim();
+  if (!s) return 'Não informada';
+  const key = normalize(s).toUpperCase();
+  return causes[key] || (s===s.toUpperCase() ? s[0]+s.slice(1).toLowerCase() : s);
+}
 const paths = {
   geral:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   ocorrencias:'M4 3h16v18H4zM4 9h16M4 15h16M10 9v12',
@@ -54,7 +80,7 @@ const paths = {
   sort:'M8 19V5L4 9m12-4v14l4-4', up:'M12 20V4l-6 6m6-6 6 6',
   check:'M4 12l5 5L20 6', info:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9v.5'
 };
-export const icon = key => `<svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[key]}"/></svg>`;
+export const icon = key => Object.hasOwn(paths,key) ? `<svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[key]}"/></svg>` : '';
 export function options(items, value) {
   return items.map(([key,label]) => `<option value="${esc(key)}" ${key===value?'selected':''}>${esc(label)}</option>`).join('');
 }

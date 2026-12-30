@@ -1,6 +1,7 @@
 import { date, esc } from './ui.js';
 
 export function monthEnd(month) {
+  if (typeof month!=='string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return null;
   const [year, monthNumber] = month.split('-').map(Number);
   return new Date(Date.UTC(year,monthNumber,0)).toISOString().slice(0,10);
 }
@@ -17,6 +18,7 @@ function previousDay(reference) {
 export function monthCoverage(month, imports) {
   const start = month+'-01';
   const end = monthEnd(month);
+  if (!end) return {reference:null,cutoff:null,confirmedThrough:null};
   let reference = null, confirmedThrough = null;
   for (const {mes, referencia, confirmedThrough:explicit} of imports) {
     if (mes!==month) continue;

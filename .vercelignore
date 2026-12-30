@@ -14,3 +14,11 @@ node_modules/
 backups-dashboard/
 utd-auditoria-*/
 /api/base.json
+*.xlsx
+.venv/
+.pytest_cache/
+test-results/
+playwright-report/
+tests/
+playwright.config.mjs
+AUDITORIA_QA.md

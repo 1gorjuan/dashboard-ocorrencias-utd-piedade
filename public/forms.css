@@ -1,0 +1,24 @@
+.skip{position:fixed;left:12px;top:12px;transform:translateY(-160%);z-index:10;background:var(--surface);color:var(--action);padding:12px;border-radius:8px}
+.skip:focus{transform:none}
+.durationNote{font-size:12px;padding:10px 18px;border-top:1px solid var(--divider)}
+.afterCutoff{display:block;font-size:11px;color:var(--warning);font-weight:600}
+.filePicker{position:relative;display:flex;gap:10px;align-items:center;min-height:44px;min-width:0;font-size:13px}
+.filePicker>span:first-child{background:var(--soft);color:var(--action);font-weight:600;border-radius:8px;padding:12px;flex:none}
+.filePicker input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+.filePicker:focus-within{outline:3px solid var(--blue);outline-offset:2px;border-radius:8px}
+#filename{overflow-wrap:anywhere}
+dialog form label{grid-template-columns:minmax(0,1fr)}
+dialog form .actions button{min-height:44px}
+dialog form [role=status]{color:var(--warning)}
+.historyTable{margin-top:18px;overflow:auto}
+.historyTable :is(td,th):not(:first-child){text-align:right}
+.historyTable td:first-child{overflow-wrap:anywhere;white-space:normal}
+.historyTable .reduction{color:var(--action)}
+.historyTable .increase{color:var(--danger)}
+@media(max-width:680px){
+  .historyTable table,.historyTable tbody{display:block}
+  .historyTable thead{display:none}
+  .historyTable tr{display:grid;gap:6px;border-top:1px solid var(--divider);padding:12px 0}
+  .historyTable td{display:flex;align-items:center;justify-content:space-between;gap:12px;border:0;padding:0;white-space:normal}
+  .historyTable td::before{content:attr(data-label);color:var(--muted);font-size:12px}
+}

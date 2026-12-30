@@ -79,7 +79,7 @@ test('média inclui dias cobertos sem eventos e só as obrigatórias entram na c
   ];
   const {blue,orange} = render(rows,{reviewed:['1','2','4']});
   assert.match(blue,/0,6 por dia coberto/);
-  assert.match(orange,/data-status="pending"[^]*<strong>1<\/strong>[^]*50% das obrigatórias concluídas/);
+  assert.match(orange,/data-status="pending"[^]*<strong>1<\/strong>[^]*50,0% das obrigatórias concluídas/);
   assert.match(render(rows,{through:null}).blue,/Média diária indisponível/);
   assert.match(render([]).blue,/0 por dia coberto/);
 });
@@ -95,5 +95,30 @@ test('concentração soma o CHI dos cinco maiores alimentadores dentro do perío
   const rows = [10,20,20,20,20,5].map((chi,i)=>event(String(i),'02','A'+i,'K1',chi));
   rows.push(event('6','01','A5','K2',5),event('7','06','A6','K1',300));
   const {green} = render(rows);
-  assert.match(green,/<strong>100<\/strong>[^]*90% nos 5 maiores alimentadores/);
+  assert.match(green,/<strong>100<\/strong>[^]*90,0% nos 5 maiores alimentadores/);
+});
+
+test('dias sem cobertura não ganham zeros nem segmentos de CHI e o pós-corte fica identificado',()=>{
+  const rows = [event('1','01'),event('2','05')];
+  const imports = [{mes:month,confirmedThrough:month+'-03'}];
+  const html = overview(rows,comparePeriods({month,rows,imports}),[],mandatory,()=>0,'');
+  const daily = html.split('class="panel evolution"')[1].split('</section>')[0];
+  assert.equal((daily.match(/class="point"/g)||[]).length,4);
+  assert.equal((daily.match(/disabled aria-label/g)||[]).length,26);
+  assert.match(daily,/02\/11, 0 ocorrências, CHI 0/);
+  assert.match(daily,/04\/11 · Sem cobertura confirmada/);
+  assert.match(daily,/05\/11, 1 ocorrência, CHI 10 · Pós-corte/);
+  const curve = daily.match(/<path d="(M[^"]+)" stroke="var\(--green\)"/)[1];
+  assert.equal((curve.match(/C/g)||[]).length,2);
+  assert.equal(html.split('1 ocorrência após o corte').length-1,1);
+  assert.doesNotMatch(html,/1 ocorrências/);
+});
+
+test('base sem cobertura mostra medições isoladas em vez de ligar dias desconhecidos',()=>{
+  const rows = [event('1','02'),event('2','08')];
+  const html = overview(rows,comparePeriods({month,rows,imports:[]}),[],mandatory,()=>0,'');
+  const daily = html.split('class="panel evolution"')[1].split('</section>')[0];
+  assert.equal((daily.match(/class="point"/g)||[]).length,2);
+  assert.doesNotMatch(daily,/class="line"|Pós-corte/);
+  assert.match(daily,/Cobertura desconhecida/);
 });

@@ -22,7 +22,8 @@ function period(month, requestedEnd, confirmedThrough, rows) {
 }
 
 // As linhas já respeitam o alimentador. A cobertura é sempre da competência inteira.
-export function comparePeriods({month,imports,rows,mode}) {
+export function comparePeriods({month,imports=[],rows=[],mode}) {
+  if (!monthEnd(month)) return null;
   const {confirmedThrough} = monthCoverage(month,imports);
   const last = monthEnd(month);
   const current = period(month,confirmedThrough || last,confirmedThrough,rows);

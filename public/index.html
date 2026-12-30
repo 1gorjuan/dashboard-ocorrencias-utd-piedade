@@ -6,45 +6,42 @@
   <meta name="theme-color" content="#0b342e">
   <title>Ocorrências · UTD Piedade</title>
   <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/style.css?v=5">
-  <!-- A versão da entrada não se propaga aos imports relativos dos módulos. -->
+  <link rel="icon" href="/favicon.ico">
+  <link rel="stylesheet" href="/style.css?v=6">
+  <link rel="stylesheet" href="/forms.css?v=6">
+  <!-- O hash CSP deste mapa é validado pelo teste de inicialização. -->
   <script type="importmap">
     {
       "imports": {
-        "/app.js": "/app.js?v=5",
-        "/charts.js": "/charts.js?v=5",
-        "/comparison.js": "/comparison.js?v=5",
-        "/coverage.js": "/coverage.js?v=5",
-        "/recurrences.js": "/recurrences.js?v=5",
-        "/revisions.js": "/revisions.js?v=5",
-        "/ui.js": "/ui.js?v=5"
+        "/app.js": "/app.js?v=6",
+        "/data.js": "/data.js?v=6",
+        "/charts.js": "/charts.js?v=6",
+        "/comparison.js": "/comparison.js?v=6",
+        "/coverage.js": "/coverage.js?v=6",
+        "/recurrences.js": "/recurrences.js?v=6",
+        "/revisions.js": "/revisions.js?v=6",
+        "/ui.js": "/ui.js?v=6"
       }
     }
   </script>
-  <script type="module">
-    import('/app.js').catch(error => {
-      console.error('Falha ao iniciar o painel.', error);
-      const content = document.getElementById('content');
-      content.innerHTML = '<div class="panel empty" role="alert">Não foi possível iniciar o painel. <button class="link">Recarregar página</button></div>';
-      content.querySelector('button').onclick = () => location.reload();
-    });
-  </script>
+  <script type="module" src="/boot.js?v=6"></script>
 </head>
 <body>
+  <a class="skip" href="#title">Ir para o conteúdo</a>
   <div id="shade" hidden></div>
   <aside id="sidebar" aria-label="Navegação e pesquisa">
-    <a class="brand" href="#geral" aria-label="UTD Piedade · Visão geral">
+    <a class="brand" href="#geral" aria-label="UTD Piedade Gestão de ocorrências · Visão geral">
       <svg width="40" height="44" viewBox="0 0 40 44" aria-hidden="true">
         <path fill="#b6ef76" d="M21 2h15L21 19h15L8 43l8-18H3z"/>
         <path fill="#60cc89" d="m3 25 18-6-5 6-8 18z"/>
       </svg>
-      <span>UTD Piedade<small>Gestão de ocorrências</small></span>
+      <span>UTD Piedade <small>Gestão de ocorrências</small></span>
     </a>
     <button id="closeMenu" aria-label="Fechar menu" data-icon="x"></button>
-    <button id="search" title="Buscar ocorrências" aria-haspopup="dialog"><i data-icon="search"></i><span>Buscar ocorrências</span><kbd>/</kbd></button>
+    <button id="search" disabled aria-label="Buscar ocorrências" title="Buscar ocorrências" aria-haspopup="dialog"><i data-icon="search"></i><span>Buscar ocorrências</span><kbd>/</kbd></button>
     <nav aria-label="Seções do painel"></nav>
     <div class="landscape"></div>
-    <button id="theme" aria-pressed="false" title="Modo escuro"><i data-icon="moon"></i><span>Modo escuro</span><i class="switch"></i></button>
+    <button id="theme" aria-label="Modo escuro" aria-pressed="false" title="Modo escuro"><i data-icon="moon"></i><span>Modo escuro</span><i class="switch"></i></button>
   </aside>
   <main>
     <header class="topbar">
@@ -57,13 +54,13 @@
       <header class="heading">
         <h1 id="title" tabindex="-1">Visão geral</h1>
         <div class="filters">
-          <label><i data-icon="calendar"></i><select aria-label="Competência" id="month" disabled></select></label>
-          <label id="stationLabel" hidden><i data-icon="station"></i><select aria-label="Subestação" id="station" disabled></select></label>
-          <label id="feederLabel"><i data-icon="network"></i><select aria-label="Alimentador" id="feeder" disabled></select></label>
+          <label><i data-icon="calendar"></i><select aria-label="Competência" id="month" disabled><option value="">Competência</option></select></label>
+          <label id="stationLabel" hidden><i data-icon="station"></i><select aria-label="Subestação" id="station" disabled><option value="">Subestação</option></select></label>
+          <label id="feederLabel"><i data-icon="network"></i><select aria-label="Alimentador" id="feeder" disabled><option value="">Alimentador</option></select></label>
         </div>
         <dl id="coverage" aria-live="polite" aria-atomic="true" hidden></dl>
       </header>
-      <section id="content">Carregando indicadores…</section>
+      <section id="content" aria-busy="true">Carregando indicadores…</section>
     </article>
   </main>
   <dialog id="modal" aria-labelledby="modalTitle">

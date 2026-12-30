@@ -59,8 +59,8 @@ test('cobertura parcial escolhe o mesmo período em dezembro e inclui o dia de c
     assert.match(section,/01\/12\/2024 a 15\/12\/2024/);
   }
   assert.match(cards,/<strong>300<\/strong>/);
-  assert.match(cards,/100%<\/b> Base 150/);
-  assert.match(cards,/100%<\/b> Base 1\b/);
+  assert.match(cards,/100,0%<\/b> Base 150/);
+  assert.match(cards,/100,0%<\/b> Base 1\b/);
   assert.match(cards,/data-recurrences[^]*?Base zero/);
   assert.match(cards,/data-status="pending"[^]*?Ver análises/);
   assert.match(table,/Reduções brutas<\/dt><dd>20<\/dd>/);
@@ -184,9 +184,9 @@ test('base zero só impede o percentual do indicador afetado, inclusive em um ú
   assert.equal(variation(result,1,1),0);
   const {cards} = render(result);
   assert.match(cards,/CHI total[^]*?Base zero/);
-  assert.match(cards,/0%<\/b> Base 1/);
+  assert.match(cards,/0,0%<\/b> Base 1/);
   const zero = comparePeriods({...args,rows:[event('2024-02-01',30)]});
-  assert.match(render(zero).cards,/-100%<\/b> Base 30/);
+  assert.match(render(zero).cards,/-100,0%<\/b> Base 30/);
 });
 
 test('a véspera define automaticamente a média, a comparação e a lista dos cartões',()=>{
