@@ -37,9 +37,20 @@ npm run test:e2e
 
 ## Preparação do banco
 
-Aplique apenas as migrações pendentes de `supabase/migrations/` em ordem de data, primeiro em homologação. A migração `20261230184027_paginacao_utd_piedade.sql` adiciona índices e a função paginada com dois argumentos. A função sem argumentos permanece disponível durante a troca da aplicação. Valide o índice e a soma de todas as páginas antes de publicar a API e os arquivos estáticos.
+Aplique apenas as migrações pendentes de `supabase/migrations/` em ordem de data, primeiro em homologação. A migração `20261230184027_paginacao_utd_piedade.sql` adiciona índices e a função paginada com dois argumentos. Em uma atualização do modelo antigo, valide a API paginada antes de prosseguir para JSONB.
 
-**Etapa opcional após a janela de reversão.** O script `scripts/finalizar_paginacao.sql` remove a assinatura antiga, converte as colunas de texto em JSONB, cria a chave estrangeira das revisões e restringe as políticas do importador. A nova versão funciona antes e depois desta etapa. O script exige uma janela de manutenção pois a conversão bloqueia e regrava as tabelas. Verifique o backup, a validade do JSON e a ausência de revisões sem lote antes de executá-lo. Após a conversão, a versão antiga da API deixa de ser compatível.
+**Migração para JSONB.** A [migração de conversão](supabase/migrations/20261230185043_finalizar_paginacao_jsonb_utd_piedade.sql) foi aplicada em produção em 30/12/2026. Ela converte quatro colunas, vincula as revisões aos lotes, restringe as políticas do importador e remove a função sem argumentos. A API em uso deve enviar `p_mes` e `p_pagina`. Para uma consulta sem filtro de competência, use `p_mes='todos'`. Não reinstale a versão antiga da API sobre esse esquema.
+
+### Backup e recuperação
+
+Antes de migrar uma base existente, reserve uma janela de manutenção. A conversão bloqueia as três tabelas enquanto verifica os registros e regrava as colunas. Faça uma cópia externa do esquema `utd_piedade`, dos dados, das funções públicas do painel e das permissões. Inclua os bytes de `lotes.original`. A API pública não fornece esses arquivos.
+
+1. Proteja o backup, registre o hash SHA-256 e restaure a cópia em um banco isolado. Preserve o papel do importador sem copiar senhas.
+2. Verifique a quantidade de ocorrências, análises, revisões e lotes, a soma do CHI e os anexos. Confira se o JSON é válido e se toda revisão tem lote correspondente.
+3. Antes da conversão, confirme que a base não mudou desde o backup. A migração compara os registros e os hashes dos anexos dentro da transação e interrompe a operação se encontrar divergências.
+4. Após a conversão, confira os totais de todas as páginas e a restrição de leitura dos anexos com o papel anônimo. Teste gravações somente em ambiente isolado.
+
+Em caso de recuperação, restaure em um banco vazio separado. Confira as operações posteriores ao backup e a compatibilidade da API antes de redirecionar a aplicação. Mantenha o banco ativo intacto durante a conferência.
 
 Para a carga inicial opcional, defina `DATABASE_URL` somente no processo de carga e execute `python scripts/seed.py`. O script preserva IDs existentes. Não inclua o arquivo de carga, bancos locais, planilhas ou credenciais no repositório ou no pacote publicado.
 
@@ -63,4 +74,4 @@ Para rotacionar o código, gere um novo valor em um gerenciador de segredos, atu
 - `POST /api/dashboard?acao=analise` recebe JSON. `POST /api/dashboard?ref=AAAA-MM-DD` recebe os bytes do XLSX. No ambiente gerenciado ambas as operações usam autenticação Bearer. Homologue reenvio, revisão de CHI e preservação do status com dados sintéticos.
 - A API solicita até 15 segundos de cache na CDN para leituras públicas completas. As escritas, erros e leituras após importação usam `no-store`. O limite em memória de 120 leituras por minuto por cliente e instância é local à função. Para proteção distribuída, configure regras de tráfego na borda e considere também os acessos diretos à RPC do Supabase.
 - Valide em homologação os cabeçalhos de cache e de segurança, incluindo CSP, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` e `Permissions-Policy`. A CSP permite o mapa de módulos pelo hash do conteúdo e atributos de estilo calculados nos gráficos. Ao mudar o mapa, atualize o hash em `vercel.json` e `api/dashboard.py`. Os testes conferem os dois.
-- Confira filtros, ranking, pós-corte e detalhes em uma janela anônima. Se usar a base histórica original, os totais de referência documentados são 384 eventos em setembro, 408 em outubro, 337 em novembro e CHI acumulado de 119.126.
+- Confira filtros, ranking, pós-corte e detalhes em uma janela anônima. Compare os totais de cada competência com os do backup mais recente, usando o mesmo período de cobertura.

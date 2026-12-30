@@ -33,7 +33,10 @@ def test_migrations_rpc_and_importer(tmp_path, monkeypatch):
         with psycopg.connect(dsn, autocommit=True) as db:
             db.execute('create role anon; create role authenticated')
             migrations = sorted((Path(__file__).resolve().parents[1]/'supabase/migrations').glob('*.sql'))
+            final = next(path for path in migrations if path.name.endswith('_finalizar_paginacao_jsonb_utd_piedade.sql'))
             for path in migrations:
+                if path >= final:
+                    break
                 db.execute(path.read_text(encoding='utf-8'))
             db.execute("set role anon")
             assert not db.execute("select has_column_privilege('utd_piedade.lotes','original','select')").fetchone()[0]
@@ -66,12 +69,26 @@ def test_migrations_rpc_and_importer(tmp_path, monkeypatch):
             assert db.execute("select public.utd_piedade_dashboard('todos',0)").fetchone()[0] == first
             assert len(db.execute("select public.utd_piedade_dashboard()").fetchone()[0]['rows']) == 501
             db.execute('reset role')
-            final = Path(__file__).resolve().parents[1]/'scripts/finalizar_paginacao.sql'
             db.execute(final.read_text(encoding='utf-8'))
+            assert db.execute("""select count(*) from information_schema.columns
+                where table_schema='utd_piedade' and data_type='jsonb'
+                  and column_name in ('dados','resumo','antes','depois')""").fetchone()[0] == 4
+            assert db.execute("select to_regprocedure('public.utd_piedade_dashboard()') is null").fetchone()[0]
+            assert db.execute("""select convalidated from pg_constraint
+                where conrelid='utd_piedade.revisoes'::regclass and conname='revisoes_lote_fk'""").fetchone()[0]
             assert not db.execute("select 1 from pg_policies where schemaname='utd_piedade' and cmd in ('ALL','DELETE')").fetchall()
             db.execute('set role anon')
             assert db.execute("select public.utd_piedade_dashboard('2024-02',0)").fetchone()[0] == first
             assert api.ingest(raw, REF)['novas'] == 501
             assert api.ingest(xlsx(*rows), '2024-03-02')['inalteradas'] == 501
+            rows[1][3] = 75
+            assert api.ingest(xlsx(*rows), '2024-03-03')['alteradas'] == 1
+            page = db.execute("select public.utd_piedade_dashboard('2024-02',0)").fetchone()[0]
+            assert page['analisadas'] == ['0001']
+            assert page['changes'][0][1][3] == 200 and page['changes'][0][2][3] == 75
+            db.execute('reset role')
+            for path in migrations:
+                if path > final:
+                    db.execute(path.read_text(encoding='utf-8'))
     finally:
         subprocess.run([ctl, '-D', data, '-m', 'fast', '-w', 'stop'], check=True)
