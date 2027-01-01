@@ -532,4 +532,66 @@ dialog p{margin:10px 0;font-size:13px}
     .histogram i{grid-area:1/2;width:var(--share);height:12px;border-radius:5px}
     .histogram span{grid-area:1/1;text-align:left;margin:0}
   }
+
+}
+/* Calculadora de carregamento */
+nav a[href="#calculadora"] span{white-space:normal;line-height:1.3}
+article:has(#calculator:not([hidden])){max-width:800px;color:#ededed}
+main:has(#calculator:not([hidden])){background:#050505;min-height:100vh}
+article:has(#calculator:not([hidden])) .heading{margin-bottom:8px}
+article:has(#calculator:not([hidden])) h1{font-size:24px;letter-spacing:-.6px}
+#calculator{color-scheme:dark;--muted:#b6b6b6;--line:#333}
+#calculator .panel{margin-top:26px;background:#1a1a1a;padding:16px}
+#calculator h2{font-size:20px}
+#calculator fieldset{display:flex;flex-wrap:wrap;gap:10px 18px;border:0;padding:0;margin:14px 0;min-width:0}
+#calculator legend,#calculator .currents label,#calculator .totals,#calculator .footnote{
+  color:var(--muted);font-size:13px;
+}
+#calculator legend{padding:0;margin-bottom:12px}
+#calculator fieldset label{display:flex;align-items:center;gap:8px;cursor:pointer}
+#calculator input[type=radio]{appearance:none;width:20px;height:20px;margin:0;padding:0;cursor:pointer;border-radius:50%;background:transparent;border-color:#555}
+#calculator input[type=radio]:checked{border:7px solid #ededed}
+#calculator .segments{gap:2px}
+#calculator .segments label{position:relative}
+#calculator .segments input{position:absolute;opacity:0;width:100%;height:100%;pointer-events:none}
+#calculator .segments span{padding:7px 16px;color:var(--muted);border-radius:24px;font-size:13px}
+#calculator .segments input:checked + span{color:#fff;background:#101010}
+#calculator .segments input:focus-visible + span{outline:2px solid white}
+#calculator .currents,#calculator .totals{display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr))}
+#calculator .currents input{
+  width:100%;margin-top:4px;height:40px;padding:0 17px;color:#ededed;
+  background:transparent;border-color:#444;border-radius:24px;font-size:14px;
+}
+#calculator .currents input[aria-invalid=true]{border-color:#ff8b83}
+#calculator .invalid{color:#ffaaa3;margin-top:16px}
+#calculator .totals{
+  grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 12px;margin:20px 0 14px;
+  padding:18px 0;border-block:1px solid var(--line);
+}
+#calculator .totals strong{display:block;color:#ededed;font-size:27px;margin-top:6px;line-height:1.2}
+#calculator .normal{--tone:#38e699;--fill:#00ad79}
+#calculator .warning{--tone:#ffda66;--fill:#dfb72f}
+#calculator .exceeded{--tone:#ff8983;--fill:#f05650}
+#calculator .totals strong[class]{color:var(--tone);font-size:36px}
+#calculator .readings{container-type:inline-size;overflow-wrap:anywhere}
+#calculator .thresholds{height:18px;position:relative;color:var(--muted);font-size:12px}
+#calculator .thresholds span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+#calculator .thresholds span:last-child{transform:translateX(-100%)}
+#calculator .thresholds.compact{display:flex;gap:16px}
+#calculator .thresholds.compact span{position:static;transform:none}
+#calculator .thresholds.compact span:first-child::before{content:"Nominal "}
+#calculator .thresholds.compact span:last-child::before{content:"Limite "}
+#calculator .phase{display:flex;justify-content:space-between;gap:10px;margin-top:12px}
+#calculator .phase strong{color:var(--tone);font-weight:550;min-width:0;text-align:right}
+#calculator .track{position:relative;background:#101010;height:10px;margin-top:10px;border-radius:8px;overflow:hidden}
+#calculator .track div{background:var(--fill);height:100%;border-radius:inherit}
+#calculator .track i{position:absolute;top:0;bottom:0;width:2px;background:#eee;transform:translateX(-100%)}
+#calculator .classification{
+  display:inline-block;margin-top:14px;border-radius:12px;padding:4px 9px;font-size:13px;
+  font-weight:600;color:var(--tone);background:color-mix(in srgb,var(--tone) 12%,#121212);
+}
+#calculator .footnote{margin-top:12px}
+@media(max-width:680px){
+  #calculator .currents,#calculator .totals{grid-template-columns:minmax(0,1fr)}
+  #calculator .totals strong[class]{font-size:32px}
 }

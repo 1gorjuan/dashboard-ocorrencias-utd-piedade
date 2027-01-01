@@ -5,12 +5,13 @@ import { coverageHeader, monthCoverage } from './coverage.js';
 import { comparePeriods } from './comparison.js';
 import { substation, renderRecurrences } from './recurrences.js';
 import { revisionsPanel, importsPanel, occurrenceHistory } from './revisions.js';
+import { setupCalculator } from './calculator.js';
 
 const pages = {
   geral:'Visão geral', ocorrencias:'Ocorrências', reincidentes:'Reincidentes', analises:'Análises',
-  revisoes:'Revisões', importacoes:'Importações'
+  calculadora:'Calculadora de carregamento', revisoes:'Revisões', importacoes:'Importações'
 };
-const sections = { Monitoramento:['geral','ocorrencias','reincidentes','analises'], Gestão:['revisoes','importacoes'] };
+const sections = { Monitoramento:['geral','ocorrencias','reincidentes','analises','calculadora'], Gestão:['revisoes','importacoes'] };
 const mobile = matchMedia('(max-width: 850px)');
 const tables = { ocorrencias:tableState(), analises:tableState() };
 function tableState() {
@@ -85,6 +86,11 @@ function route() {
   view = Object.hasOwn(pages,key) ? key : 'geral';
   if (cardFilter?.view!==view) cardFilter = null;
   el('title').textContent = view==='reincidentes' ? 'Equipamentos reincidentes' : pages[view];
+  const calculator = view === 'calculadora';
+  el('calculator').hidden = !calculator;
+  el('content').hidden = calculator;
+  document.querySelector('.filters').hidden = calculator;
+  if (calculator) el('title').textContent = sections.Monitoramento.indexOf(view) + 1 + '. ' + pages[view];
   el('crumb').textContent = pages[view];
   el('section').textContent = sections.Gestão.includes(view) ? 'Gestão' : 'Monitoramento';
   el('feederLabel').hidden = view === 'importacoes';
@@ -180,7 +186,8 @@ function render() {
   el('pendingCount').title = label;
   el('pendingCount').parentElement.setAttribute('aria-label',count ? 'Análises '+countLabel(count,'pendente')+' na competência' : 'Análises');
   const coverage = el('coverage');
-  coverage.hidden = !db.rows.length;
+  coverage.hidden = !db.rows.length || view === 'calculadora';
+  if (view === 'calculadora') return;
   if (!db.rows.length) {
     content.innerHTML = '<div class="panel empty">Importe uma planilha para visualizar as ocorrências. <button class="link" data-upload>Importar planilha</button></div>';
     return;
@@ -573,5 +580,6 @@ async function startApp() {
     loading(false);
   }
 }
+setupCalculator(el('calculator'));
 route();
 startApp();

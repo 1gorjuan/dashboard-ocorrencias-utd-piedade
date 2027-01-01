@@ -7,24 +7,25 @@
   <title>Ocorrências · UTD Piedade</title>
   <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="icon" href="/favicon.ico">
-  <link rel="stylesheet" href="/style.css?v=6">
-  <link rel="stylesheet" href="/forms.css?v=6">
+  <link rel="stylesheet" href="/style.css?v=7">
+  <link rel="stylesheet" href="/forms.css?v=7">
   <!-- O hash CSP deste mapa é validado pelo teste de inicialização. -->
   <script type="importmap">
     {
       "imports": {
-        "/app.js": "/app.js?v=6",
-        "/data.js": "/data.js?v=6",
-        "/charts.js": "/charts.js?v=6",
-        "/comparison.js": "/comparison.js?v=6",
-        "/coverage.js": "/coverage.js?v=6",
-        "/recurrences.js": "/recurrences.js?v=6",
-        "/revisions.js": "/revisions.js?v=6",
-        "/ui.js": "/ui.js?v=6"
+        "/app.js": "/app.js?v=7",
+        "/data.js": "/data.js?v=7",
+        "/calculator.js": "/calculator.js?v=7",
+        "/charts.js": "/charts.js?v=7",
+        "/comparison.js": "/comparison.js?v=7",
+        "/coverage.js": "/coverage.js?v=7",
+        "/recurrences.js": "/recurrences.js?v=7",
+        "/revisions.js": "/revisions.js?v=7",
+        "/ui.js": "/ui.js?v=7"
       }
     }
   </script>
-  <script type="module" src="/boot.js?v=6"></script>
+  <script type="module" src="/boot.js?v=7"></script>
 </head>
 <body>
   <a class="skip" href="#title">Ir para o conteúdo</a>
@@ -61,6 +62,23 @@
         <dl id="coverage" aria-live="polite" aria-atomic="true" hidden></dl>
       </header>
       <section id="content" aria-busy="true">Carregando indicadores…</section>
+      <section id="calculator" hidden>
+        <p>Calculadora para o dia a dia da UTD, a partir das correntes registradas pela equipe.</p>
+        <div class="panel">
+          <h2>Calculadora de transformadores trifásicos</h2>
+          <fieldset data-name="power"><legend>Potência nominal</legend></fieldset>
+          <fieldset class="segments" data-name="voltage"><legend>Tensão secundária entre fases</legend></fieldset>
+          <fieldset class="segments" data-name="area"><legend>Tipo de área</legend></fieldset>
+          <div class="currents">
+            <label>Fase A (A)<input inputmode="decimal" value="145"></label>
+            <label>Fase B (A)<input inputmode="decimal" value="130"></label>
+            <label>Fase C (A)<input inputmode="decimal" value="160"></label>
+          </div>
+          <p class="invalid" role="alert" hidden>Informe uma corrente válida em cada fase, igual ou maior que zero. Use vírgula ou ponto para decimais.</p>
+          <div class="readings" aria-live="polite"></div>
+          <p class="footnote">Estimativa baseada na tensão nominal e nas correntes informadas. Não substitui uma avaliação térmica. Os limites de 130% e 150% são critérios de planejamento e não autorizam operação contínua nesses níveis.</p>
+        </div>
+      </section>
     </article>
   </main>
   <dialog id="modal" aria-labelledby="modalTitle">

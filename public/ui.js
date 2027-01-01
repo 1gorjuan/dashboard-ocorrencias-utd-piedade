@@ -64,6 +64,7 @@ const paths = {
   analises:'M9 5H6a2 2 0 0 0-2 2v13a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7a2 2 0 0 0-2-2h-3M9 3h6v4H9zM8 14l3 3 5-6',
   revisoes:'M3 5v5h5 M3 10a9 9 0 1 1 1 7M12 7v5l3 2',
   importacoes:'M4 9v11h16V9M12 3v12m-4-4 4 4 4-4',
+  calculadora:'M5 2h14v20H5zM8 6h8v3H8zM8 13h1m3 0h1m3 0h1M8 17h1m3 0h1m3 0h1',
   search:'M17 10.5a7 7 0 1 1-14 0 7 7 0 1 1 14 0M16 16l5 5',
   menu:'M4 3h16q2 0 2 2v14q0 2-2 2H4q-2 0-2-2V5q0-2 2-2M9 3v18',
   moon:'M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11z',
